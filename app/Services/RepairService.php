@@ -752,7 +752,8 @@ class RepairService
                 'cash_discount_enabled' => $order->cash_discount_enabled ?? true,
                 'descripcion' => $payload['descripcion'],
                 'monto' => $payload['monto'] ?? $order->monto,
-                'senia' => 0,
+                'senia' => $payload['senia'] ?? 0,
+                'senia_method' => $payload['senia_method'] ?? null,
             ]);
             $this->recordEvent($repair, 'NUEVO_TRABAJO_REINGRESO', null, 'PENDIENTE',
                 sprintf('Nuevo ingreso del mismo telefono. Trabajo anterior #%d, retirado el %s.',

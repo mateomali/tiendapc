@@ -1447,11 +1447,11 @@ function RepairEditCard({
         setDeletingHistory(action);
         router.post(action, {}, { preserveScroll: true, preserveState: true, onFinish: () => setDeletingHistory(null) });
     };
-    const reentryForm = useForm({ descripcion: '', monto: formatAmountInput(repair.monto) });
+    const reentryForm = useForm({ descripcion: '', monto: '', senia: '0', senia_method: 'efectivo' });
     const openReentry = (): void => {
         reentryForm.reset();
         reentryForm.clearErrors();
-        reentryForm.setData('monto', formatAmountInput(repair.monto));
+        reentryForm.setData('descripcion', repair.descripcion ?? '');
         setReentryOpen(true);
     };
     const [warrantyReason, setWarrantyReason] = useState(repair.garantia_motivo ?? '');
@@ -2565,22 +2565,31 @@ function RepairEditCard({
     const modals = (
         <>
             {reentryOpen ? (
-                <ModalShell title={`Reingresar como nuevo trabajo · Orden #${repair.id}`} onClose={() => setReentryOpen(false)}>
+                <ModalShell title={`Reingresar equipo · Orden #${repair.id}`} onClose={() => setReentryOpen(false)}>
                     <form className="grid gap-4" onSubmit={(event) => {
                         event.preventDefault();
                         if (repair.actions?.reenter) reentryForm.post(repair.actions.reenter, { preserveScroll: true, onSuccess: () => setReentryOpen(false) });
                     }}>
-                        <p className="text-sm text-[#475569]">{repairDisplayModel}. Se conserva la orden y el historial. El nuevo trabajo ingresa a Consultas sin pagos previos.</p>
-                        <EditField label="Nueva falla">
+                        <p className="text-sm text-[#475569]">{repairDisplayModel}. Se conserva la orden y el historial. El nuevo trabajo ingresa a Consultas con el precio y la seña que indiques.</p>
+                        <EditField label="Falla del nuevo ingreso">
                             <textarea className={ui.textarea} value={reentryForm.data.descripcion} onChange={(event) => reentryForm.setData('descripcion', event.target.value)} required maxLength={5000} autoFocus />
                         </EditField>
                         <EditField label="Importe del nuevo trabajo ($)">
                             <input className={ui.input} type="number" min="0" step="0.01" value={reentryForm.data.monto} onChange={(event) => reentryForm.setData('monto', event.target.value)} required />
                         </EditField>
+                        <EditField label="Seña del nuevo trabajo ($), 0 si no deja">
+                            <input className={ui.input} type="number" min="0" max={reentryForm.data.monto || undefined} step="0.01" value={reentryForm.data.senia} onChange={(event) => reentryForm.setData('senia', event.target.value)} />
+                        </EditField>
+                        {Number(reentryForm.data.senia) > 0 ? <EditField label="Medio de pago de la seña">
+                            <select className={ui.input} value={reentryForm.data.senia_method} onChange={(event) => reentryForm.setData('senia_method', event.target.value)}>
+                                <option value="efectivo">Efectivo</option>
+                                <option value="transferencia">Transferencia</option>
+                            </select>
+                        </EditField> : null}
                         {Object.values(reentryForm.errors).map((error) => <p key={error} role="alert" className="text-sm text-red-700">{error}</p>)}
                         <div className="flex justify-end gap-2">
                             <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setReentryOpen(false)}>Cancelar</button>
-                            <button type="submit" className={buttonClass('primary', 'sm')} disabled={reentryForm.processing}>Ingresar nuevo trabajo</button>
+                            <button type="submit" className={buttonClass('primary', 'sm')} disabled={reentryForm.processing}>Confirmar reingreso</button>
                         </div>
                     </form>
                 </ModalShell>
@@ -3304,7 +3313,7 @@ function RepairEditCard({
                         {readOnly ? (
                             <div className="flex flex-wrap justify-end gap-1">
                                 {repair.entregado === 'si' && repair.actions?.reenter ? (
-                                    <button type="button" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={openReentry} title="Reingresar como nuevo trabajo">Nuevo trabajo</button>
+                                    <button type="button" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={openReentry} title="Reingresar equipo con nuevo presupuesto">Reingresar equipo</button>
                                 ) : null}
                                 <button type="button" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setHistoryOpen(true)}>Historial del teléfono</button>
                                 <details className="relative">
@@ -3426,7 +3435,7 @@ function RepairEditCard({
                         </button>
                     ) : null}
                     {readOnly && repair.entregado === 'si' && repair.actions?.reenter ? (
-                        <button type="button" className={buttonClass('soft', 'sm', 'w-full')} onClick={openReentry}>Reingresar como nuevo trabajo</button>
+                        <button type="button" className={buttonClass('soft', 'sm', 'w-full')} onClick={openReentry}>Reingresar equipo</button>
                     ) : null}
                     <button type="button" className={buttonClass('soft', 'sm', 'w-full')} onClick={() => setHistoryOpen(true)}>Historial del teléfono</button>
                     {readOnly && repair.actions?.moveBack ? (

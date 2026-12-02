@@ -1346,12 +1346,14 @@ class WorkbenchController extends Controller
         abort_unless($repairOrder->entregado === 'si', 422);
         $validated = $request->validate([
             'descripcion' => ['required', 'string', 'max:5000'],
-            'monto' => ['nullable', 'numeric', 'min:0'],
+            'monto' => ['required', 'numeric', 'min:0'],
+            'senia' => ['nullable', 'numeric', 'min:0', 'lte:monto'],
+            'senia_method' => ['nullable', 'in:efectivo,transferencia'],
         ]);
         $repairService->reenterAsNewWork($repairOrder, $validated);
 
         return redirect()->route('repairs.workbench', ['q' => $repairOrder->id])
-            ->with('success', 'Nuevo trabajo ingresado con la misma orden, sin pagos previos.');
+            ->with('success', 'Nuevo trabajo ingresado en Consultas con sus propios importes.');
     }
 
     public function moveBack(Request $request, RepairOrder $repairOrder, RepairService $repairService): RedirectResponse
