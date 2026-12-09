@@ -94,6 +94,7 @@ class WorkbenchController extends Controller
             'summary_from' => ['nullable', 'date'],
             'summary_to' => ['nullable', 'date'],
             'categoria_filter' => ['nullable', 'integer', 'min:0'],
+            'multiples' => ['nullable', 'in:trabajos,equipos'],
             'ordenar_por' => ['nullable', 'string'],
             'direccion' => ['nullable', 'string'],
             'filter_id' => ['nullable', 'string'],
@@ -1179,6 +1180,8 @@ class WorkbenchController extends Controller
         $orders = $repairService->ticketOrders($orderId);
         if ($ticketMode === 'delivery') {
             $orders = $orders->where('entregado', 'si')->values();
+        } elseif ($orders->contains(fn (RepairOrder $order): bool => $order->entregado !== 'si')) {
+            $orders = $orders->filter(fn (RepairOrder $order): bool => $order->entregado !== 'si')->values();
         }
         abort_if($orders->isEmpty(), 404);
 

@@ -3313,7 +3313,7 @@ function RepairEditCard({
                         {readOnly ? (
                             <div className="flex flex-wrap justify-end gap-1">
                                 {repair.entregado === 'si' && repair.actions?.reenter ? (
-                                    <button type="button" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={openReentry} title="Reingresar equipo con nuevo presupuesto">Reingresar equipo</button>
+                                    <button type="button" className={buttonClass('primary', 'sm')} onClick={openReentry} title="Reingresar equipo con nuevo presupuesto"><FaPlus aria-hidden="true" />Reingresar equipo</button>
                                 ) : null}
                                 <button type="button" className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setHistoryOpen(true)}>Historial del teléfono</button>
                                 <details className="relative">
@@ -3435,7 +3435,7 @@ function RepairEditCard({
                         </button>
                     ) : null}
                     {readOnly && repair.entregado === 'si' && repair.actions?.reenter ? (
-                        <button type="button" className={buttonClass('soft', 'sm', 'w-full')} onClick={openReentry}>Reingresar equipo</button>
+                        <button type="button" className={buttonClass('primary', 'sm', 'w-full')} onClick={openReentry}><FaPlus aria-hidden="true" />Reingresar equipo</button>
                     ) : null}
                     <button type="button" className={buttonClass('soft', 'sm', 'w-full')} onClick={() => setHistoryOpen(true)}>Historial del teléfono</button>
                     {readOnly && repair.actions?.moveBack ? (

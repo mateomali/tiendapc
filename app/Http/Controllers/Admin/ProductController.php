@@ -12,7 +12,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -203,6 +205,8 @@ class ProductController extends Controller
     {
         return Inertia::render('Admin/ProductFormPage', [
             'product' => null,
+            'purchasePlaces' => DB::table('purchase_places')->orderBy('name')->pluck('name'),
+            'defaultProfitMargin' => (float) SiteGlobalConfig::value('product_profit_margin', '50'),
             'categories' => Category::query()->orderBy('sort_order')->get(['id', 'name']),
             'mediaItems' => $this->serializeMediaItems(),
             'config' => [
@@ -238,6 +242,8 @@ class ProductController extends Controller
     {
         return Inertia::render('Admin/ProductFormPage', [
             'product' => $this->serializeProduct($product, true),
+            'purchasePlaces' => DB::table('purchase_places')->orderBy('name')->pluck('name'),
+            'defaultProfitMargin' => (float) SiteGlobalConfig::value('product_profit_margin', '50'),
             'categories' => Category::query()->orderBy('sort_order')->get(['id', 'name']),
             'mediaItems' => $this->serializeMediaItems(),
             'config' => [
@@ -290,34 +296,115 @@ class ProductController extends Controller
     public function bulkUpdate(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'ids' => ['required', 'array'],
-            'ids.*' => ['integer', 'exists:products,id'],
-            'action' => ['required', 'string'],
-            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'offer_percent' => ['nullable', 'numeric', 'gt:0', 'lt:100'],
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct', 'exists:products,id'],
+            'action' => ['required', 'string', 'in:activate,deactivate,set_category,apply_offer,increase_prices,clear_offer,trash,restore'],
+            'category_id' => ['exclude_unless:action,set_category', 'required', 'integer', 'exists:categories,id,deleted_at,NULL'],
+            'offer_percent' => ['exclude_unless:action,apply_offer', 'required', 'numeric', 'gt:0', 'lt:100', 'decimal:0,2'],
+            'increase_percent' => ['exclude_unless:action,increase_prices', 'required', 'numeric', 'gt:0', 'max:10000', 'decimal:0,2'],
+        ], [
+            'ids.required' => 'Seleccioná al menos un producto.',
+            'ids.min' => 'Seleccioná al menos un producto.',
+            'ids.*.exists' => 'Uno de los productos seleccionados ya no está disponible. Actualizá el listado.',
+            'ids.*.distinct' => 'La selección contiene productos repetidos.',
+            'action.in' => 'Elegí una acción válida.',
+            'category_id.required' => 'Elegí la categoría de destino.',
+            'category_id.exists' => 'La categoría elegida no está disponible.',
+            'offer_percent.required' => 'Ingresá el porcentaje de descuento.',
+            'offer_percent.gt' => 'El descuento debe ser mayor que 0%.',
+            'offer_percent.lt' => 'El descuento debe ser menor que 100%.',
+            'increase_percent.required' => 'Ingresá el porcentaje de aumento.',
+            'increase_percent.gt' => 'El aumento debe ser mayor que 0%.',
+            'increase_percent.max' => 'El aumento no puede superar el 10000%.',
+            '*.numeric' => 'Ingresá un número válido.',
+            '*.decimal' => 'El porcentaje admite hasta dos decimales.',
         ]);
 
-        $query = Product::query()->whereIn('id', $validated['ids']);
+        $changed = DB::transaction(function () use ($validated): int {
+            $action = $validated['action'];
+            $query = Product::query()->whereIn('id', $validated['ids']);
+            if ($action === 'restore') $query->onlyTrashed();
+            match ($action) {
+                'activate' => $query->where('is_active', false),
+                'deactivate' => $query->where('is_active', true),
+                'set_category' => $query->where(fn ($q) => $q->whereNull('category_id')->orWhere('category_id', '!=', $validated['category_id'])),
+                'apply_offer' => $query->where('price', '>', 1),
+                'increase_prices' => $query->where('price', '>', 0),
+                'clear_offer' => $query->where(fn ($q) => $q->whereNotNull('offer_price')->orWhereNotNull('offer_start_at')->orWhereNotNull('offer_end_at')),
+                default => null,
+            };
+            $ids = $query->lockForUpdate()->pluck('id')->all();
+            if ($ids === []) {
+                throw ValidationException::withMessages(['action' => 'La acción no se aplica a los productos seleccionados. Revisá su estado y los datos ingresados.']);
+            }
+            $target = Product::withTrashed()->whereIn('id', $ids);
+            match ($action) {
+                'activate' => $target->update(['is_active' => true]),
+                'deactivate' => $target->update(['is_active' => false]),
+                'set_category' => $target->update(['category_id' => (int) $validated['category_id']]),
+                'apply_offer' => $this->applyOfferPercentage($ids, (float) $validated['offer_percent']),
+                'increase_prices' => $this->increasePrices($ids, (float) $validated['increase_percent']),
+                'clear_offer' => $target->update(['offer_price' => null, 'offer_start_at' => null, 'offer_end_at' => null]),
+                'trash' => $target->delete(),
+                'restore' => $target->restore(),
+            };
+            return count($ids);
+        });
 
-        match ($validated['action']) {
-            'activate' => $query->update(['is_active' => true]),
-            'deactivate' => $query->update(['is_active' => false]),
-            'set_category' => $query->update(['category_id' => (int) $validated['category_id']]),
-            'apply_offer' => $this->applyOfferPercentage($validated['ids'], (float) $validated['offer_percent']),
-            'clear_offer' => $query->update([
-                'offer_price' => null,
-                'offer_start_at' => null,
-                'offer_end_at' => null,
-            ]),
-            'trash' => $query->delete(),
-            default => null,
-        };
+        $skipped = count($validated['ids']) - $changed;
+        return back()->with('success', $changed . ' producto(s) actualizado(s).' . ($skipped > 0 ? ' ' . $skipped . ' sin cambios porque la acción no correspondía.' : ''));
+    }
 
-        return back()->with('success', 'Operacion masiva aplicada.');
+    private function increasePrices(array $ids, float $percentage): void
+    {
+        // Integer arithmetic avoids floating point errors at exact multiples of 100.
+        $factor = 10000 + (int) round($percentage * 100);
+
+        DB::transaction(function () use ($ids, $factor): void {
+            $products = Product::query()->whereIn('id', $ids)->lockForUpdate()->get();
+            foreach ($products as $product) {
+                $price = intdiv((int) $product->price * $factor + 999999, 1000000) * 100;
+                if ($price > 2147483647) {
+                    throw ValidationException::withMessages([
+                        'increase_percent' => 'El incremento supera el precio máximo permitido. No se modificaron los precios.',
+                    ]);
+                }
+                $product->update(['price' => $price, 'price_calculation_mode' => 'manual']);
+            }
+        });
     }
 
     private function normalizePayload(array $payload, ?Product $product = null): array
     {
+        if (($payload['price_calculation_mode'] ?? null) === 'margin') {
+            $cost = array_key_exists('purchase_price', $payload) ? $payload['purchase_price'] : $product?->purchase_price;
+            $margin = $payload['profit_margin'] ?? (float) SiteGlobalConfig::value('product_profit_margin', '50');
+            $payload['profit_margin'] = $margin;
+            if ($cost !== null) {
+                $factor = 10000 + (int) round((float) $margin * 100);
+                $price = intdiv((int) $cost * $factor + 999999, 1000000) * 100;
+                if ($price > 2147483647) {
+                    throw ValidationException::withMessages(['profit_margin' => 'El margen supera el precio máximo permitido.']);
+                }
+                $payload['price'] = $price;
+            }
+        } elseif (! array_key_exists('price_calculation_mode', $payload) && $product !== null && (int) $payload['price'] !== $product->price) {
+            $payload['price_calculation_mode'] = 'manual';
+        }
+
+        if (array_key_exists('purchase_place', $payload)) {
+            $place = trim((string) $payload['purchase_place']);
+            if ($place !== '') {
+                $existing = DB::table('purchase_places')->whereRaw('LOWER(name) = ?', [mb_strtolower($place)])->value('name');
+                if ($existing === null) {
+                    DB::table('purchase_places')->insertOrIgnore(['name' => $place]);
+                }
+                $payload['purchase_place'] = $existing ?? $place;
+            } else {
+                $payload['purchase_place'] = null;
+            }
+        }
+
         $payload['slug'] = trim((string) ($payload['slug'] ?? '')) !== ''
             ? Str::slug((string) $payload['slug'])
             : Str::slug((string) $payload['name']);
@@ -368,6 +455,10 @@ class ProductController extends Controller
             'short_description' => $product->short_description,
             'description' => $product->description,
             'price' => $product->price,
+            'purchase_price' => $product->purchase_price,
+            'purchase_place' => $product->purchase_place,
+            'profit_margin' => $product->profit_margin,
+            'price_calculation_mode' => $product->price_calculation_mode,
             'offer_price' => $product->offer_price,
             'offer_start_at' => optional($product->offer_start_at)->format('Y-m-d\TH:i'),
             'offer_end_at' => optional($product->offer_end_at)->format('Y-m-d\TH:i'),
@@ -432,15 +523,16 @@ class ProductController extends Controller
             ->each(function (Product $product) use ($percentage): void {
                 $price = (int) $product->price;
 
-                if ($price <= 0) {
+                if ($price <= 1) {
                     return;
                 }
 
-                $offerPrice = max(1, (int) round($price - ($price * ($percentage / 100))));
+                $offerPrice = min($price - 1, max(1, (int) round($price - ($price * ($percentage / 100)))));
 
                 $product->update([
                     'offer_price' => $offerPrice,
                     'offer_start_at' => now(),
+                    'offer_end_at' => null,
                 ]);
             });
     }

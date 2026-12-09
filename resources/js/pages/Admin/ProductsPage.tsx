@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { FaCopy, FaEdit, FaSave, FaSearch, FaTrash, FaUndo } from 'react-icons/fa';
 import { AdminLayout } from '../../layouts/AdminLayout';
+import { ProductBulkActions } from '../../components/ProductBulkActions';
 import { buttonClass, inlineFeedbackClass, stateChipClass, ui } from '../../ui';
 import { cn, formatCurrency } from '../../utils';
 
@@ -76,13 +77,6 @@ interface ProductsPageProps {
         autosaveDefault: boolean;
         skuEnabled: boolean;
     };
-}
-
-interface BulkFormData {
-    ids: number[];
-    action: string;
-    category_id: string;
-    offer_percent: string;
 }
 
 interface QuickCreateFormData {
@@ -482,6 +476,13 @@ function ProductInlineRow({
     const [feedback, setFeedback] = useState('');
     const skuInputRef = useRef<HTMLInputElement>(null);
     const isDirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+    const previousSavedForm = useRef(initialForm);
+    useEffect(() => {
+        // Refresh pristine rows after a bulk change while preserving unsaved edits.
+        const previous = previousSavedForm.current;
+        setForm((current) => JSON.stringify(current) === JSON.stringify(previous) ? initialForm : current);
+        previousSavedForm.current = initialForm;
+    }, [initialForm]);
 
     useEffect(() => {
         onPendingChange(product.id, isDirty);
@@ -598,7 +599,7 @@ function ProductInlineRow({
             )}
         >
             <td className={`${ui.tableCell} w-[30px] !px-0.5 !py-2 text-center`} data-label="Seleccion">
-                <input type="checkbox" checked={isSelected} onChange={onToggleSelection} />
+                <input type="checkbox" aria-label={`Seleccionar ${product.name}`} checked={isSelected} onChange={onToggleSelection} />
             </td>
             <td className={`${ui.tableCell} w-[58px] !px-1 !py-2 text-xs font-black`} data-label="ID">
                 <span className="block">#{product.id}</span>
@@ -862,6 +863,13 @@ function ProductMobileCard({
     const [feedback, setFeedback] = useState('');
     const skuInputRef = useRef<HTMLInputElement>(null);
     const isDirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+    const previousSavedForm = useRef(initialForm);
+    useEffect(() => {
+        // Refresh pristine rows after a bulk change while preserving unsaved edits.
+        const previous = previousSavedForm.current;
+        setForm((current) => JSON.stringify(current) === JSON.stringify(previous) ? initialForm : current);
+        previousSavedForm.current = initialForm;
+    }, [initialForm]);
 
     useEffect(() => {
         onPendingChange(product.id, isDirty);
@@ -981,7 +989,7 @@ function ProductMobileCard({
                         {product.image_url ? <img src={product.image_url} alt={product.name} className="h-full w-full object-contain" /> : <span>Sin foto</span>}
                     </div>
                     <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-100 bg-white px-2 py-2 text-xs font-black text-ink-800">
-                        <input type="checkbox" checked={isSelected} onChange={onToggleSelection} />
+                        <input type="checkbox" aria-label={`Seleccionar ${product.name}`} checked={isSelected} onChange={onToggleSelection} />
                         <span>#{product.id}</span>
                     </label>
                 </div>
@@ -1218,6 +1226,14 @@ export default function ProductsPage({
     );
     const savedFilters = hasIncomingFilters ? null : savedFiltersRef.current;
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [bulkPanelVisible, setBulkPanelVisible] = useState(false);
+    useEffect(() => {
+        const target = document.getElementById('acciones-masivas');
+        if (!target) return;
+        const observer = new IntersectionObserver(([entry]) => setBulkPanelVisible(entry.isIntersecting));
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, []);
     const [pendingProductIds, setPendingProductIds] = useState<number[]>([]);
     const [visibleMobileProductCount, setVisibleMobileProductCount] = useState(MOBILE_PRODUCT_BATCH_SIZE);
     const pendingSaveHandlersRef = useRef<Map<number, () => Promise<void>>>(new Map());
@@ -1230,7 +1246,7 @@ export default function ProductsPage({
     const [issue, setIssue] = useState(skuEnabled ? safeFilters.issue ?? savedFilters?.issue ?? '' : '');
     const [sort, setSort] = useState(safeFilters.sort ?? savedFilters?.sort ?? 'created_at');
     const [order, setOrder] = useState(safeFilters.order ?? savedFilters?.order ?? 'desc');
-    const [openPanel, setOpenPanel] = useState<'quick' | 'alerts' | 'bulk' | null>(null);
+    const [openPanel, setOpenPanel] = useState<'quick' | 'alerts' | null>(null);
     const [productsPanelOpen, setProductsPanelOpen] = useState(() => {
         if (typeof window === 'undefined') {
             return true;
@@ -1246,12 +1262,6 @@ export default function ProductsPage({
         return window.localStorage.getItem('adminProductsDensity') === 'comfortable' ? 'comfortable' : 'compact';
     });
     const desktopSearchReady = useRef(false);
-    const bulkForm = useForm<BulkFormData>({
-        ids: [],
-        action: '',
-        category_id: '',
-        offer_percent: '',
-    });
     const quickCreateForm = useForm<QuickCreateFormData>({
         category_id: String(sortedCategories[0]?.id ?? ''),
         name: '',
@@ -1270,8 +1280,8 @@ export default function ProductsPage({
     });
 
     const allSelected = useMemo(
-        () => products.length > 0 && selectedIds.length === products.length,
-        [products.length, selectedIds.length],
+        () => products.length > 0 && products.every((p) => selectedIds.includes(p.id)),
+        [products, selectedIds],
     );
     const visibleMobileProducts = useMemo(
         () => products.slice(0, visibleMobileProductCount),
@@ -1279,7 +1289,9 @@ export default function ProductsPage({
     );
     const hasMoreMobileProducts = visibleMobileProducts.length < products.length;
 
-    const hasSelection = selectedIds.length > 0;
+    useEffect(() => {
+        setSelectedIds((current) => current.filter((id) => products.some((p) => p.id === id)));
+    }, [products]);
     const hasPendingChanges = pendingProductIds.length > 0;
     const confirmLosePendingChanges = (): boolean =>
         !hasPendingChanges || window.confirm(`Hay ${pendingProductIds.length} producto(s) con cambios sin guardar. Si continuas, podrias perder esos cambios. Continuar?`);
@@ -1550,40 +1562,12 @@ export default function ProductsPage({
         window.location.reload();
     };
 
-    const submitBulk = (event: FormEvent<HTMLFormElement>): void => {
-        event.preventDefault();
-
-        if (!hasSelection || bulkForm.data.action === '') {
-            return;
-        }
-
-        if (bulkForm.data.action === 'trash' && !window.confirm('Se moveran los productos seleccionados a la papelera.')) {
-            return;
-        }
-
-        bulkForm.transform((data) => ({
-            ...data,
-            ids: selectedIds,
-        }));
-        bulkForm.post(route('admin.products.bulk'), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setSelectedIds([]);
-                bulkForm.reset('ids', 'action', 'category_id', 'offer_percent');
-            },
-        });
-    };
-
     return (
         <AdminLayout title="Productos">
             <section className={ui.heroCard}>
                 <div className={ui.heroTitleWrap}>
-                    <p className={ui.eyebrow}>Gestion de catalogo</p>
-                    <h2 className={ui.heroTitle}>Productos y guardado inline</h2>
-                    <p className={ui.heroText}>
-                        Esta tabla ya permite editar y guardar por fila como en el panel legacy. Autosave sugerido:{' '}
-                        <strong>{config.autosaveDefault ? 'activo' : 'inactivo'}</strong>.
-                    </p>
+                    <h2 className={ui.heroTitle}>Productos</h2>
+                    <p className={ui.heroText}>Editá por fila o seleccioná varios productos para aplicar una acción masiva.</p>
                 </div>
                 <div className={ui.heroActions}>
                     <Link href={route('admin.products.create')} className={buttonClass('primary')}>
@@ -1603,22 +1587,20 @@ export default function ProductsPage({
             <div className="grid gap-2">
                 <div className="flex flex-wrap items-center gap-2 rounded-[0.75rem] border border-sky-100 bg-white/85 p-2 shadow-[0_8px_18px_rgba(15,45,103,0.08)]">
                     <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setOpenPanel(openPanel === 'quick' ? null : 'quick')}>
-                        Alta
+                        Alta rápida
                     </button>
                     <button type="button" className={buttonClass(productsPanelOpen ? 'primary' : 'soft', 'sm')} onClick={() => setProductsPanelOpen(!productsPanelOpen)}>
-                        Productos
+                        Filtros
                     </button>
                     <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setOpenPanel(openPanel === 'alerts' ? null : 'alerts')}>
                         Alertas
                     </button>
-                    <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setOpenPanel(openPanel === 'bulk' ? null : 'bulk')}>
-                        Masivo
-                    </button>
+                    <a href="#acciones-masivas" className={buttonClass('primary', 'sm')}>Acciones masivas</a>
                     <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>
                         {density === 'compact' ? 'Compacta' : 'Comoda'}
                     </button>
                     <button type="button" className={buttonClass('danger', 'sm')} onClick={clearAllFilters}>
-                        Limpiar
+                        Limpiar filtros
                     </button>
                     <span className={ui.inlineCaption}>
                         {quick ? `Filtro: ${quickFilterLabels[quick] ?? quick}` : issue ? `Alerta: ${summaryLabels[issue] ?? issue}` : `Mostrando ${products.length}`}
@@ -1632,9 +1614,10 @@ export default function ProductsPage({
                 </div>
             </div>
 
+            {openPanel === 'quick' ? (
             <CompactPanel
                 eyebrow="Atajos"
-                title="Alta rapida y rotacion"
+                title="Alta rápida"
                 open={openPanel === 'quick'}
                 onToggle={() => setOpenPanel(openPanel === 'quick' ? null : 'quick')}
             >
@@ -1683,7 +1666,9 @@ export default function ProductsPage({
 
                 </div>
             </CompactPanel>
+            ) : null}
 
+            {openPanel === 'alerts' ? (
             <CompactPanel
                 eyebrow="Validacion"
                 title="Alertas del catalogo filtrado"
@@ -1704,48 +1689,9 @@ export default function ProductsPage({
                     ))}
                 </div>
             </CompactPanel>
+            ) : null}
 
-            <CompactPanel
-                eyebrow="Edicion"
-                title="Acciones masivas"
-                open={openPanel === 'bulk'}
-                onToggle={() => setOpenPanel(openPanel === 'bulk' ? null : 'bulk')}
-            >
-                <form className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between" onSubmit={submitBulk}>
-                    <label className={ui.checkboxLine}>
-                        <input type="checkbox" checked={allSelected} onChange={(event) => setSelectedIds(event.target.checked ? products.map((product) => product.id) : [])} />
-                        <span>Seleccionar visibles</span>
-                    </label>
-                    <div className={ui.mediaActions}>
-                        <select className={`${ui.input} lg:min-w-[220px]`} value={bulkForm.data.action} onChange={(event) => bulkForm.setData('action', event.target.value)}>
-                            <option value="">Accion masiva</option>
-                            <option value="activate">Activar</option>
-                            <option value="deactivate">Desactivar</option>
-                            <option value="set_category">Mover de categoria</option>
-                            <option value="apply_offer">Aplicar oferta</option>
-                            <option value="clear_offer">Limpiar oferta</option>
-                            <option value="trash">Mover a papelera</option>
-                        </select>
-                        {bulkForm.data.action === 'set_category' ? (
-                            <select className={`${ui.input} lg:min-w-[220px]`} value={bulkForm.data.category_id} onChange={(event) => bulkForm.setData('category_id', event.target.value)}>
-                                <option value="">Elegir categoria</option>
-                                {sortedCategories.map((category) => (
-                                    <option key={category.id} value={category.id}>
-                                        {category.name}
-                                    </option>
-                                ))}
-                            </select>
-                        ) : null}
-                        {bulkForm.data.action === 'apply_offer' ? (
-                            <input className={`${ui.input} lg:w-56`} type="number" min="1" max="99" step="0.1" placeholder="Porcentaje de oferta" value={bulkForm.data.offer_percent} onChange={(event) => bulkForm.setData('offer_percent', event.target.value)} />
-                        ) : null}
-                        <button className={buttonClass('primary')} type="submit" disabled={!hasSelection || bulkForm.processing}>
-                            Aplicar
-                        </button>
-                    </div>
-                    <p className={ui.inlineCaption}>{hasSelection ? `${selectedIds.length} producto(s) seleccionados` : `Mostrando ${products.length} de ${stats.total} productos activos`}</p>
-                </form>
-            </CompactPanel>
+
 
             <section className={`${ui.sectionCardTight} !p-0`}>
                 <button
@@ -1754,8 +1700,7 @@ export default function ProductsPage({
                     onClick={() => setProductsPanelOpen(!productsPanelOpen)}
                 >
                     <span className="min-w-0">
-                        <span className="block text-[0.62rem] font-black uppercase tracking-[0.18em] text-brand-700/70">Listado</span>
-                        <span className="block truncate text-base font-black text-ink-950">Panel de productos y filtros</span>
+                        <span className="block truncate text-base font-black text-ink-950">Filtros de productos</span>
                     </span>
                     <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-lg border border-sky-100 bg-white text-lg font-black text-brand-700">
                         {productsPanelOpen ? '-' : '+'}
@@ -1763,41 +1708,12 @@ export default function ProductsPage({
                 </button>
                 {productsPanelOpen ? (
                     <div className="grid gap-2 border-t border-sky-100 p-2 sm:p-3">
-                        <div className="grid grid-cols-2 gap-1.5 sm:gap-2 lg:grid-cols-4">
-                            <button
-                                type="button"
-                                className="min-w-0 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-left shadow-[0_6px_14px_rgba(16,185,129,0.08)] transition hover:-translate-y-px hover:bg-emerald-100 sm:px-3"
-                                onClick={() => applyQuickFilter({ quick: 'active', estado: '1' })}
-                            >
-                                <span className="block truncate text-[0.62rem] font-black uppercase tracking-[0.08em] text-emerald-700 sm:tracking-[0.16em]">Activos</span>
-                                <span className="block text-xl font-black text-emerald-950">{stats.active}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="min-w-0 rounded-xl border border-amber-200 bg-amber-50 px-2 py-2 text-left shadow-[0_6px_14px_rgba(245,158,11,0.08)] transition hover:-translate-y-px hover:bg-amber-100 sm:px-3"
-                                onClick={() => applyQuickFilter({ quick: 'offers' })}
-                            >
-                                <span className="block truncate text-[0.62rem] font-black uppercase tracking-[0.08em] text-amber-700 sm:tracking-[0.16em]">Oferta</span>
-                                <span className="block text-xl font-black text-amber-950">{stats.offers}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="min-w-0 rounded-xl border border-cyan-200 bg-cyan-50 px-2 py-2 text-left shadow-[0_6px_14px_rgba(6,182,212,0.08)] transition hover:-translate-y-px hover:bg-cyan-100 sm:px-3"
-                                onClick={() => applyQuickFilter({ quick: 'featured' })}
-                            >
-                                <span className="block truncate text-[0.62rem] font-black uppercase tracking-[0.08em] text-cyan-700 sm:tracking-[0.16em]">Destacados</span>
-                                <span className="block text-xl font-black text-cyan-950">{stats.featured}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-left shadow-[0_6px_14px_rgba(15,23,42,0.06)] transition hover:-translate-y-px hover:bg-slate-100 sm:px-3"
-                                onClick={() => applyQuickFilter({ quick: 'trashed', includeDeleted: true })}
-                            >
-                                <span className="block truncate text-[0.62rem] font-black uppercase tracking-[0.08em] text-slate-600 sm:tracking-[0.16em]">Papelera</span>
-                                <span className="block text-xl font-black text-slate-950">{stats.trashed}</span>
-                            </button>
+                        <div className="flex flex-wrap gap-2" aria-label="Filtros rápidos">
+                            <button type="button" className={buttonClass('soft', 'sm')} onClick={() => applyQuickFilter({ quick: 'active', estado: '1' })}>Publicados ({stats.active})</button>
+                            <button type="button" className={buttonClass('soft', 'sm')} onClick={() => applyQuickFilter({ quick: 'offers' })}>Con oferta ({stats.offers})</button>
+                            <button type="button" className={buttonClass('soft', 'sm')} onClick={() => applyQuickFilter({ quick: 'featured' })}>Destacados ({stats.featured})</button>
+                            <button type="button" className={buttonClass('soft', 'sm')} onClick={() => applyQuickFilter({ quick: 'trashed', includeDeleted: true })}>Papelera ({stats.trashed})</button>
                         </div>
-
                         <form className="grid gap-2 lg:grid-cols-[minmax(220px,1fr)_minmax(190px,0.9fr)_150px_180px_auto_auto] lg:items-center" onSubmit={applyFilters}>
                             <div className="relative">
                                 <input
@@ -1848,7 +1764,7 @@ export default function ProductsPage({
                             </select>
                             <label className={`${ui.checkboxLine} min-h-[2.5rem] justify-center px-3`}>
                                 <input type="checkbox" checked={includeDeleted} onChange={(event) => setIncludeDeleted(event.target.checked)} />
-                                <span>Papelera</span>
+                                <span>Incluir papelera</span>
                             </label>
                             <button className={buttonClass('primary')} type="submit">
                                 Filtrar
@@ -1858,13 +1774,15 @@ export default function ProductsPage({
                 ) : null}
             </section>
 
+            <ProductBulkActions products={products} selectedIds={selectedIds} categories={sortedCategories} onSelectionChange={setSelectedIds} pendingCount={pendingProductIds.length} />
+
             <section className={ui.sectionCardTight}>
                 <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-xl border border-sky-100 bg-[linear-gradient(90deg,#eff6ff_0%,#ffffff_50%,#eff6ff_100%)] px-3 py-2 shadow-[0_8px_18px_rgba(15,45,103,0.08)] sm:items-center">
                     <div className="min-w-0">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="shrink-0 text-xs font-black uppercase tracking-[0.16em] text-brand-700">Productos filtrados</span>
                             <span className="min-w-0 text-sm font-bold leading-snug text-ink-900">
-                                {products.length} visibles de {stats.total}
+                                {products.length} resultado(s)
                                 {activeFilterSummary.length > 0 ? ` - ${activeFilterSummary.join(' - ')}` : ' - Sin filtros activos'}
                             </span>
                             {pendingProductIds.length > 0 ? (
@@ -1942,7 +1860,7 @@ export default function ProductsPage({
                         </colgroup>
                         <thead>
                             <tr>
-                                <th className={ui.tableHeadCell}>Sel.</th>
+                                <th className={ui.tableHeadCell}><input type="checkbox" aria-label="Seleccionar todos los resultados" checked={allSelected} onChange={(event) => setSelectedIds(event.target.checked ? products.map((p) => p.id) : [])} /></th>
                                 <th className={ui.tableHeadCell}>
                                     <button type="button" className={sortHeaderClass('id')} onClick={() => applySort('id')}>ID{sortLabel('id')}</button>
                                 </th>
@@ -1988,6 +1906,9 @@ export default function ProductsPage({
                     </table>
                 </div>
             </section>
+            {selectedIds.length > 0 && !hasPendingChanges && !bulkPanelVisible ? <div className="fixed bottom-3 left-3 right-3 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-4 py-3 shadow-sm">
+                <strong className="text-sm">{selectedIds.length} seleccionados</strong><a href="#acciones-masivas" className="text-sm font-semibold text-brand-700 underline">Acciones masivas ↑</a><button type="button" className="text-sm underline" onClick={() => setSelectedIds([])}>Quitar selección</button>
+            </div> : null}
             {hasPendingChanges ? (
                 <div className="fixed inset-x-2 bottom-2 z-50 mx-auto grid max-w-[42rem] gap-2 rounded-xl border border-amber-200 bg-white/95 p-2 shadow-[0_18px_40px_rgba(15,45,103,0.22)] backdrop-blur md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center print:hidden">
                     <div className="min-w-0 px-1">

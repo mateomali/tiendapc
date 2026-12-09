@@ -66,6 +66,7 @@ interface WorkbenchPageProps {
         summary_from?: string;
         summary_to?: string;
         categoria_filter?: number | string;
+        multiples?: string;
         ordenar_por?: string;
         direccion?: string;
         filter_id?: string;
@@ -482,7 +483,8 @@ export default function WorkbenchPage({
         summary_from: filters.summary_from ?? '',
         summary_to: filters.summary_to ?? '',
         categoria_filter: filters.categoria_filter ?? '',
-        ordenar_por: filters.ordenar_por ?? 'ticket',
+        multiples: filters.multiples ?? '',
+        ordenar_por: filters.ordenar_por ?? 'ingreso',
         direccion: filters.direccion ?? 'desc',
         filter_id: filters.filter_id ?? '',
         filter_cliente: filters.filter_cliente ?? '',
@@ -714,12 +716,13 @@ export default function WorkbenchPage({
         { label: 'Otros', value: '4' },
     ];
     const activeMobileFilters = [
+        filters.multiples,
         filters.q,
         filters.estado,
         filters.prioridad,
         categoryFilter,
         summaryRange !== 'quarter' ? summaryRange : '',
-        filters.ordenar_por && filters.ordenar_por !== 'ticket' ? filters.ordenar_por : '',
+        filters.ordenar_por && filters.ordenar_por !== 'ingreso' ? filters.ordenar_por : '',
         filters.direccion && filters.direccion !== 'desc' ? filters.direccion : '',
         activeSearchFields.length !== defaultSearchFields.length ? 'search-fields' : '',
         ...columnFilterKeys.map((key) => filters[key]),
@@ -739,6 +742,7 @@ export default function WorkbenchPage({
             summary_from: filters.summary_from,
             summary_to: filters.summary_to,
             categoria_filter: categoryFilter,
+            multiples: filters.multiples,
             ordenar_por: filters.ordenar_por,
             direccion: filters.direccion,
             ...columnFilterQuery,
@@ -815,7 +819,7 @@ export default function WorkbenchPage({
         filterQuery(Object.fromEntries(columnFilterKeys.map((key) => [key, undefined])) as Record<string, undefined>),
     );
     const sortHeaderHref = (column: SortableRepairColumn): string => {
-        const currentSort = filters.ordenar_por ?? 'ticket';
+        const currentSort = filters.ordenar_por ?? 'ingreso';
         const currentDirection = filters.direccion ?? 'desc';
         const nextDirection = currentSort === column && currentDirection === 'asc' ? 'desc' : 'asc';
 
@@ -824,10 +828,10 @@ export default function WorkbenchPage({
     const sortHeaderClass = (column: SortableRepairColumn): string =>
         cn(
             'inline-flex items-center gap-1 text-left text-[0.66rem] font-black uppercase text-[#475569] no-underline hover:text-[#1d4ed8]',
-            (filters.ordenar_por ?? 'ticket') === column && 'text-[#1d4ed8]',
+            (filters.ordenar_por ?? 'ingreso') === column && 'text-[#1d4ed8]',
         );
     const sortIndicator = (column: SortableRepairColumn): string => {
-        if ((filters.ordenar_por ?? 'ticket') !== column) return '';
+        if ((filters.ordenar_por ?? 'ingreso') !== column) return '';
 
         return (filters.direccion ?? 'desc') === 'asc' ? '↑' : '↓';
     };
@@ -2139,6 +2143,21 @@ export default function WorkbenchPage({
                     </div>
                 </div>
             </section>
+            ) : null}
+
+            {isConsultas ? (
+                <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#475569]">
+                    Trabajos y equipos
+                    <select
+                        className={gridFilterInputClass + ' max-w-64'}
+                        value={filters.multiples ?? ''}
+                        onChange={(event) => router.get(route('repairs.workbench'), filterQuery({ multiples: event.target.value || undefined, page: 1 }), { preserveScroll: true })}
+                    >
+                        <option value="">Todas las órdenes</option>
+                        <option value="trabajos">Múltiples trabajos</option>
+                        <option value="equipos">Múltiples equipos</option>
+                    </select>
+                </label>
             ) : null}
 
             {isConsultas && summaryRange === 'custom' ? (

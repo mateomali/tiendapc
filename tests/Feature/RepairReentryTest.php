@@ -3,8 +3,39 @@
 use App\Models\RepairEvent;
 use App\Models\RepairOrder;
 use App\Models\RepairPayment;
+use App\Models\SiteGlobalConfig;
 use App\Services\RepairService;
 use Inertia\Testing\AssertableInertia as Assert;
+
+it('shows an old order reentered today on the first consultation page by its new intake date', function (): void {
+    $this->travelTo(now()->setTime(12, 0));
+    SiteGlobalConfig::putValue('repair_orders_per_page', '24');
+    $service = app(RepairService::class);
+    $old = $service->create(['nombre_cliente' => 'Reingreso antiguo', 'modelo' => 'TCL', 'descripcion' => 'Pantalla', 'monto' => 100]);
+    $service->deliver($old);
+    $old->update(['fecha' => now()->subMonths(6)->toDateString()]);
+    $snapshot = $old->fresh()->getAttributes();
+    foreach (range(1, 25) as $number) {
+        $service->create(['nombre_cliente' => 'Ingreso '.$number, 'modelo' => 'TCL', 'descripcion' => 'Pantalla', 'monto' => 100]);
+    }
+
+    $this->withSession(['repair_tech_authenticated' => true])
+        ->post(route('repairs.orders.reenter', $old), ['descripcion' => 'Bateria', 'monto' => 200])
+        ->assertSessionHasNoErrors();
+
+    foreach ([[], ['summary_range' => 'custom', 'summary_from' => now()->toDateString(), 'summary_to' => now()->toDateString()]] as $filters) {
+        $this->get(route('repairs.workbench', $filters))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('pagination.page', 1)
+                ->where('pagination.total', 26)
+                ->where('tickets.0.id', $old->id)
+                ->where('tickets.0.fecha', now()->toDateString())
+                ->has('tickets.0.repairs', 1)
+                ->where('tickets.0.repairs.0.entregado', 'no')
+                ->has('tickets.0.historyRepairs', 2));
+    }
+    expect($old->fresh()->getAttributes())->toBe($snapshot);
+});
 
 it('reenters a delivered phone as a new unpaid work preserving the previous work', function (): void {
     $service = app(RepairService::class);
@@ -15,6 +46,7 @@ it('reenters a delivered phone as a new unpaid work preserving the previous work
     ]);
     $service->markReady($previous);
     $service->deliver($previous, '2026-10-15', 'ticket');
+    $previous->update(['fecha' => '2026-10-01']);
     $snapshot = $previous->fresh()->getAttributes();
     $previousPayments = RepairPayment::where('orden_id', $previous->id)->get()->toArray();
 
@@ -45,6 +77,35 @@ it('reenters a delivered phone as a new unpaid work preserving the previous work
             ->where('tickets.0.historyRepairs.0.entregado', 'si')
             ->where('tickets.0.historyRepairs.0.fecha_entregado', '2026-10-15')
             ->where('tickets.0.historyRepairs.1.entregado', 'no'));
+
+    $this->get(route('repairs.tickets.show', ['orderId' => $previous->id]))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('ticket.fecha', now()->toDateString())
+            ->has('ticket.repairs', 1)
+            ->where('ticket.repairs.0.descripcion', 'NO CARGA BATERIA')
+            ->where('ticket.totalMonto', 50000)
+            ->where('ticket.totalSenia', 0)
+            ->has('ticket.historyRepairs', 2));
+});
+
+it('filters current orders by multiple works or distinct equipment without counting history', function (): void {
+    $service = app(RepairService::class);
+    $single = $service->create(['nombre_cliente' => 'Uno', 'modelo' => 'TCL', 'descripcion' => 'Pantalla', 'monto' => 100]);
+    $service->deliver($single);
+    $service->reenterAsNewWork($single, ['descripcion' => 'Bateria', 'monto' => 200]);
+    $works = $service->create(['nombre_cliente' => 'Dos', 'modelo' => 'TCL', 'descripcion' => 'Pantalla', 'monto' => 100]);
+    $service->addRepair($works, ['modelo' => 'TCL', 'descripcion' => 'Bateria', 'monto' => 200]);
+    $devices = $service->create(['nombre_cliente' => 'Tres', 'modelo' => 'TCL', 'descripcion' => 'Pantalla', 'monto' => 100]);
+    $service->addRepair($devices, ['modelo' => 'Samsung A10', 'descripcion' => 'Bateria', 'monto' => 200]);
+
+    $this->withSession(['repair_tech_authenticated' => true])
+        ->get(route('repairs.workbench', ['multiples' => 'trabajos']))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('tickets', 2)->where('pagination.total', 2));
+    $this->get(route('repairs.workbench', ['multiples' => 'equipos']))
+        ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('tickets', 1)->where('tickets.0.id', $devices->id)
+            ->has('tickets.0.repairs', 2)->where('pagination.total', 1));
 });
 
 it('allows changing the new work price and rejects reentry of active work', function (): void {

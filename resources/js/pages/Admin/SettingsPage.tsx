@@ -14,6 +14,10 @@ interface SettingsFormPayload {
 }
 
 const labels: Record<string, { label: string; hint: string; multiline?: boolean }> = {
+    product_profit_margin: {
+        label: 'Margen de ganancia predeterminado (%)',
+        hint: 'Se suma al precio de compra para sugerir el precio de venta. Cada producto permite cambiarlo o usar un precio manual.',
+    },
     product_sku_enabled: {
         label: 'Trabajar con SKU',
         hint: 'Muestra los campos SKU en la carga y edicion de productos.',
@@ -146,6 +150,7 @@ export default function SettingsPage({ settings, whatsappDisplay }: SettingsPage
         'repair_tracking_days',
     ];
     const productCashKeys = [
+        'product_profit_margin',
         'product_sku_enabled',
         'product_cash_discount_enabled',
         'product_cash_discount_threshold',
@@ -208,10 +213,10 @@ export default function SettingsPage({ settings, whatsappDisplay }: SettingsPage
                 ) : (
                     <input
                         className={ui.input}
-                        type={key === 'repair_tracking_days' || key === 'repair_cash_discount_threshold' || key === 'repair_cash_discount_percentage' || key === 'repair_quote_monthly_increment_percentage' || key === 'repair_orders_per_page' || key === 'product_cash_discount_threshold' || key === 'product_cash_discount_percentage' || key === 'catalog_new_days' || key === 'catalog_product_image_rotation_ms' || key === 'product_detail_description_word_limit' ? 'number' : 'text'}
-                        max={key === 'repair_tracking_days' ? '3650' : undefined}
+                        type={key === 'product_profit_margin' || key === 'repair_tracking_days' || key === 'repair_cash_discount_threshold' || key === 'repair_cash_discount_percentage' || key === 'repair_quote_monthly_increment_percentage' || key === 'repair_orders_per_page' || key === 'product_cash_discount_threshold' || key === 'product_cash_discount_percentage' || key === 'catalog_new_days' || key === 'catalog_product_image_rotation_ms' || key === 'product_detail_description_word_limit' ? 'number' : 'text'}
+                        max={key === 'product_profit_margin' ? '10000' : key === 'repair_tracking_days' ? '3650' : undefined}
                         min={key === 'repair_tracking_days' ? '1' : key === 'repair_orders_per_page' ? '24' : (key === 'repair_cash_discount_threshold' || key === 'repair_cash_discount_percentage' || key === 'repair_quote_monthly_increment_percentage' || key === 'product_cash_discount_threshold' || key === 'product_cash_discount_percentage' ? '0' : undefined)}
-                        step={key === 'repair_cash_discount_percentage' || key === 'repair_quote_monthly_increment_percentage' || key === 'product_cash_discount_percentage' ? '0.1' : undefined}
+                        step={key === 'product_profit_margin' ? '0.01' : key === 'repair_cash_discount_percentage' || key === 'repair_quote_monthly_increment_percentage' || key === 'product_cash_discount_percentage' ? '0.1' : undefined}
                         value={value}
                         onChange={(event) =>
                             form.setData('settings', {

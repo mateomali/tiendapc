@@ -21,6 +21,10 @@ class Product extends Model
         'short_description',
         'description',
         'price',
+        'purchase_price',
+        'purchase_place',
+        'profit_margin',
+        'price_calculation_mode',
         'offer_price',
         'offer_start_at',
         'offer_end_at',
@@ -38,10 +42,14 @@ class Product extends Model
         'is_active',
     ];
 
+    protected $hidden = ['purchase_price', 'purchase_place', 'profit_margin', 'price_calculation_mode'];
+
     protected function casts(): array
     {
         return [
             'price' => 'integer',
+            'purchase_price' => 'integer',
+            'profit_margin' => 'float',
             'offer_price' => 'integer',
             'cash_discount_percentage' => 'float',
             'cash_price' => 'integer',

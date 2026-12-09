@@ -111,6 +111,28 @@ class RepairService
 
         $orders = $this->baseQuery(false, $filters)->get();
 
+        if (in_array($filters['multiples'] ?? '', ['trabajos', 'equipos'], true)) {
+            $matchingIds = RepairOrder::query()
+                ->whereIn('id', $orders->pluck('id')->unique())
+                ->where('entregado', 'no')
+                ->whereNull('archivado_at')
+                ->get()
+                ->groupBy('id')
+                ->filter(function (Collection $works) use ($filters): bool {
+                    if ($filters['multiples'] === 'trabajos') {
+                        return $works->count() > 1;
+                    }
+
+                    return $works->unique(fn (RepairOrder $work): string => implode('|', [
+                        $work->categorias_reparacion,
+                        mb_strtoupper(trim((string) $work->marca)),
+                        mb_strtoupper(trim((string) $work->modelo)),
+                        mb_strtoupper(trim((string) $work->color)),
+                    ]))->count() > 1;
+                })->keys();
+            $orders = $orders->whereIn('id', $matchingIds)->values();
+        }
+
         if (($filters['prioridad'] ?? '') === 'tareas') {
             $positions = array_flip($this->taskQueueRegistroIds());
 
@@ -2198,10 +2220,11 @@ class RepairService
         }
 
         $direction = strtolower((string) ($filters['direccion'] ?? 'desc')) === 'asc' ? 'asc' : 'desc';
-        $sort = (string) ($filters['ordenar_por'] ?? 'ticket');
+        $sort = (string) ($filters['ordenar_por'] ?? 'ingreso');
+        $entrySequence = Schema::hasColumn('ordenes', 'registro_id') ? 'registro_id' : 'id';
 
         match ($sort) {
-            'ingreso' => $query->orderBy('fecha', $direction)->orderBy('id', 'desc')->orderBy('reparacion'),
+            'ingreso' => $query->orderBy('fecha', $direction)->orderBy($entrySequence, $direction)->orderBy('id', 'desc')->orderBy('reparacion'),
             'estimada' => $query->orderByRaw('fecha_estimada IS NULL')->orderBy('fecha_estimada', $direction)->orderBy('id', 'desc')->orderBy('reparacion'),
             'cliente' => $query->orderBy('nombre_cliente', $direction)->orderBy('id', 'desc')->orderBy('reparacion'),
             'dni' => $query->orderBy('dni', $direction)->orderBy('id', 'desc')->orderBy('reparacion'),

@@ -982,7 +982,7 @@ it('reopens delivered repairs as warranty and allows delivering them again', fun
     expect(optional($redelivered?->fecha_entregado)->format('Y-m-d'))->toBe('2026-09-02');
 });
 
-it('keeps delivered job data visible when reopening a multi job ticket', function (): void {
+it('prints current work and keeps delivered job data in ticket history', function (): void {
     RepairOrder::query()->create([
         'id' => 779,
         'reparacion' => 1,
@@ -1016,12 +1016,16 @@ it('keeps delivered job data visible when reopening a multi job ticket', functio
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Repairs/TicketPage')
-            ->has('ticket.repairs', 2)
-            ->where('ticket.repairs.0.monto', '25000.00')
-            ->where('ticket.repairs.0.senia', '5000.00')
-            ->where('ticket.repairs.0.entregado', 'si')
-            ->where('ticket.repairs.0.fecha_entregado', '2026-04-25')
-            ->where('ticket.repairs.1.entregado', 'no'));
+            ->has('ticket.repairs', 1)
+            ->where('ticket.repairs.0.monto', '18000.00')
+            ->where('ticket.repairs.0.senia', '0.00')
+            ->where('ticket.repairs.0.entregado', 'no')
+            ->has('ticket.historyRepairs', 2)
+            ->where('ticket.historyRepairs.0.monto', '25000.00')
+            ->where('ticket.historyRepairs.0.senia', '5000.00')
+            ->where('ticket.historyRepairs.0.entregado', 'si')
+            ->where('ticket.historyRepairs.0.fecha_entregado', '2026-04-25')
+            ->where('ticket.totalMonto', 18000));
 });
 
 it('allows moving cancelled repairs to delivered while preserving cancelled state', function (): void {

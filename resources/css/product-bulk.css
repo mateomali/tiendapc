@@ -1,0 +1,38 @@
+@layer utilities {
+.product-bulk.product-bulk { display: grid; gap: 16px; scroll-margin-top: 16px; border: 1px solid #a9bdd6; border-radius: 8px !important; padding: 20px !important; background: white; box-shadow: none !important; }
+.product-bulk .product-bulk-heading, .product-bulk .product-bulk-selection, .product-bulk .product-bulk-submit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.product-bulk .product-bulk-heading h3 { font-weight: 700; color: #172b46; }
+.product-bulk .product-bulk-heading p { margin-top: 6px; font-size: 13px; color: #475569; }
+.product-bulk .product-bulk-heading > strong { font-size: 14px; color: #2456b4; }
+.product-bulk .product-bulk-selection { border-block: 1px solid #e2e8f0; padding-block: 12px; font-size: 13px; }
+.product-bulk .product-bulk-selection label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.product-bulk .product-bulk-selection button { text-decoration: underline; cursor: pointer; color: #315584; }
+.product-bulk .product-bulk-selection button:disabled { opacity: .45; cursor: default; }
+.product-bulk form, .product-bulk fieldset { padding: 0 !important; border: 0; box-shadow: none !important; min-width: 0; }
+.product-bulk fieldset { display: grid; gap: 16px; }
+.product-bulk .product-bulk-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.product-bulk .product-bulk-options button { display: grid; gap: 6px; text-align: left; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; cursor: pointer; background: #fff; }
+.product-bulk .product-bulk-options strong { font-size: 13px; font-weight: 650; color: #172b46; }
+.product-bulk .product-bulk-options span { font-size: 12px; line-height: 1.4; color: #64748b; }
+.product-bulk .product-bulk-options button:hover { border-color: #2456b4; background: #f8fafc; }
+.product-bulk .product-bulk-options button[aria-pressed=true] { border-color: #2456b4; background: #eef4ff; box-shadow: inset 0 0 0 1px #2456b4; }
+.product-bulk .product-bulk-detail { display: grid; gap: 14px; border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.product-bulk .product-bulk-detail h4 { font-size: 15px; font-weight: 650; }
+.product-bulk .product-bulk-detail p, .product-bulk .product-bulk-empty { font-size: 13px; line-height: 1.5; color: #475569; }
+.product-bulk .product-bulk-field { display: grid; gap: 8px; max-width: 360px; font-size: 13px; font-weight: 600; }
+.product-bulk.product-bulk .product-bulk-field input, .product-bulk.product-bulk .product-bulk-field select { width: 100%; min-height: 42px !important; border: 1px solid #94a3b8; border-radius: 6px !important; padding: 10px 12px !important; font-size: 14px !important; background: white; }
+.product-bulk .product-bulk-preview { display: grid; gap: 8px; }
+.product-bulk .product-bulk-preview > div { overflow-x: auto; }
+.product-bulk .product-bulk-preview table { width: 100%; font-size: 13px; text-align: left; border-collapse: collapse; }
+.product-bulk .product-bulk-preview td, .product-bulk .product-bulk-preview th { padding: 10px !important; border: 1px solid #e2e8f0 !important; min-width: 120px; }
+.product-bulk .product-bulk-preview th { background: #f8fafc; }
+.product-bulk .product-bulk-warning { background: #fffbeb; border: 1px solid #fcd34d; padding: 12px; font-size: 13px; color: #92400e; }
+.product-bulk .product-bulk-error { background: #fff1f2; border: 1px solid #fda4af; padding: 12px; font-size: 13px; color: #9f1239; }
+.product-bulk .product-bulk-submit { border-top: 1px solid #e2e8f0; padding-top: 14px; }
+.product-bulk .product-bulk-submit span { font-size: 12px; color: #64748b; }
+.product-bulk .product-bulk-submit button { background: #2456b4; border: 1px solid #2456b4; color: white; padding: 12px 18px; min-height: 44px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.product-bulk .product-bulk-submit button:disabled { opacity: .45; cursor: not-allowed; }
+.product-bulk button:focus-visible, .product-bulk input:focus-visible, .product-bulk select:focus-visible { outline: 2px solid #2456b4; outline-offset: 2px; }
+@media (max-width: 900px) { .product-bulk .product-bulk-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .product-bulk.product-bulk { padding: 14px !important; } .product-bulk .product-bulk-selection { align-items: start; flex-direction: column; } .product-bulk .product-bulk-submit { align-items: stretch; flex-direction: column; } .product-bulk .product-bulk-field { max-width: none; } .product-bulk.product-bulk .product-bulk-field input, .product-bulk.product-bulk .product-bulk-field select { font-size: 16px !important; } }
+}
