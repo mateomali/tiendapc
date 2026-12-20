@@ -51,6 +51,7 @@ Route::get('/consulta.php', [WorkbenchController::class, 'consultations']);
 Route::post('/consulta.php', [TechAuthController::class, 'login']);
 
 Route::middleware(['repair.tech'])->group(function (): void {
+    Route::get('/consulta/tarjeta-local', [WorkbenchController::class, 'showStoreCard'])->name('repairs.store_card');
     Route::get('/ingreso', [WorkbenchController::class, 'index'])->name('repairs.ingress');
     Route::post('/ingreso', [WorkbenchController::class, 'store'])->name('repairs.orders.store');
     Route::get('/ingreso.php', [WorkbenchController::class, 'index']);

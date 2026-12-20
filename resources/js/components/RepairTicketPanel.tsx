@@ -78,6 +78,20 @@ interface RepairTicketPanelProps {
     archived?: boolean;
     statusLabel?: (repair: RepairOrderView) => string;
     highlightTerm?: string;
+    expandSearchResults?: boolean;
+}
+
+export function completeSearchTicket(ticket: RepairTicketView): RepairTicketView {
+    const repairs = ticket.historyRepairs ?? ticket.repairs;
+    const pending = repairs.filter((repair) => repair.entregado !== 'si');
+
+    return {
+        ...ticket,
+        repairs,
+        repairsCount: repairs.length,
+        totalMonto: pending.reduce((total, repair) => total + Number(repair.monto ?? 0), 0),
+        totalSenia: pending.reduce((total, repair) => total + Number(repair.senia ?? 0), 0),
+    };
 }
 
 interface RepairUpdateFormData {
@@ -147,7 +161,6 @@ interface IncrementFormData {
     amount: string;
     payment_type: string;
     notes: string;
-    paid_at: string;
 }
 
 type DeliveryVia = 'dni' | 'ticket' | 'persona' | 'otra';
@@ -206,7 +219,7 @@ function seniaBadgeLabel(monto: number, senia: number): string | null {
     if (senia <= 0) return null;
     if (monto > 0 && senia >= monto) return null;
 
-    return `Seña ${formatCurrency(senia)}`;
+    return `Pagado ${formatCurrency(senia)}`;
 }
 
 function SeniaBadge({ label }: { label: string | null }): JSX.Element | null {
@@ -1355,6 +1368,7 @@ function RepairEditCard({
     partInventory,
     desktopGroupExpanded = true,
     onToggleDesktopGroup,
+    fullTableLayout = false,
     archived = false,
     statusLabel,
     highlightTerm,
@@ -1370,6 +1384,7 @@ function RepairEditCard({
     onAddRepair: (baseRepair?: RepairOrderView) => void;
     desktopGroupExpanded?: boolean;
     onToggleDesktopGroup?: () => void;
+    fullTableLayout?: boolean;
     archived?: boolean;
     statusLabel?: (repair: RepairOrderView) => string;
     highlightTerm?: string;
@@ -1420,7 +1435,6 @@ function RepairEditCard({
         amount: '',
         payment_type: 'incremento',
         notes: '',
-        paid_at: todayInputValue(),
     });
     const [editOpen, setEditOpen] = useState(false);
     const [infoOpen, setInfoOpen] = useState(false);
@@ -1526,6 +1540,10 @@ function RepairEditCard({
         ? partInventory.find((part) => String(part.id) === form.data.inventory_part_id) ?? null
         : null;
     const payments = repair.payments ?? [];
+    const additionalCharges = payments.filter((payment) => payment.payment_type === 'incremento');
+    const partialPayments = payments.filter((payment) => payment.payment_type !== 'incremento');
+    const additionalTotal = additionalCharges.reduce((total, payment) => total + Number(payment.amount), 0);
+    const pendingBalance = Math.max(0, Number(form.data.monto || 0) - senia);
     const incrementAmountText = incrementForm.data.amount.trim();
     const incrementConceptText = incrementForm.data.notes.trim();
     const incrementAmount = Number(incrementAmountText || 0);
@@ -1604,12 +1622,12 @@ function RepairEditCard({
 
         if (hasPendingIncrementInput) {
             if (!hasCompletePendingIncrement) {
-                window.alert('Para guardar el incremento, completa concepto e importe mayor a 0.');
+                window.alert('Para guardar el adicional, completá el concepto y un importe mayor a 0.');
                 return;
             }
 
             if (!repair.actions?.addPayment) {
-                window.alert('No se encontro la accion para registrar incrementos.');
+                window.alert('No se encontró la acción para registrar adicionales.');
                 return;
             }
 
@@ -1666,6 +1684,10 @@ function RepairEditCard({
     useEffect(() => {
         form.setData('senia', formatAmountInput(repair.senia));
     }, [repair.senia]);
+
+    useEffect(() => {
+        form.setData('monto', formatAmountInput(repair.monto));
+    }, [repair.monto]);
 
     const deletePayment = (action?: string): void => {
         if (!action) return;
@@ -2066,22 +2088,17 @@ function RepairEditCard({
                     </div>
 
                     <div className="grid gap-2 rounded-md border border-[#fed7aa] bg-[#fff7ed] p-2">
-                        <div className="grid grid-cols-2 gap-2">
-                            <EditField label="Incremento">
-                                <input
-                                    className={ui.repairDenseInput}
-                                    inputMode="decimal"
-                                    value={incrementForm.data.amount}
-                                    onFocus={() => incrementForm.data.amount.trim() === '0' ? incrementForm.setData('amount', '') : undefined}
-                                    onChange={(event) => incrementForm.setData('amount', event.target.value)}
-                                />
-                            </EditField>
-                            <EditField label="Fecha">
-                                <input className={ui.repairDenseInput} type="date" value={incrementForm.data.paid_at} onChange={(event) => incrementForm.setData('paid_at', event.target.value)} />
-                            </EditField>
-                        </div>
                         <EditField label="Concepto">
                             <input className={ui.repairDenseInput} value={incrementForm.data.notes} onChange={(event) => incrementForm.setData('notes', event.target.value)} />
+                        </EditField>
+                        <EditField label="Importe adicional">
+                            <input
+                                className={ui.repairDenseInput}
+                                inputMode="decimal"
+                                value={incrementForm.data.amount}
+                                onFocus={() => incrementForm.data.amount.trim() === '0' ? incrementForm.setData('amount', '') : undefined}
+                                onChange={(event) => incrementForm.setData('amount', event.target.value)}
+                            />
                         </EditField>
                         <button
                             type="button"
@@ -2089,7 +2106,7 @@ function RepairEditCard({
                             disabled={incrementForm.processing || incrementForm.data.amount.trim() === '' || incrementForm.data.notes.trim() === ''}
                             onClick={submitIncrement}
                         >
-                            Registrar incremento
+                            Agregar adicional
                         </button>
                     </div>
 
@@ -2198,10 +2215,10 @@ function RepairEditCard({
                 </EditField>
             ) : null}
 
-            <div className="grid gap-2 rounded-md border border-[#fed7aa] bg-[#fff7ed] p-2 xl:grid-cols-[minmax(180px,1fr)_120px_140px_auto] xl:items-end">
+            <div className="grid gap-2 rounded-md border border-[#fed7aa] bg-[#fff7ed] p-2 xl:grid-cols-[minmax(180px,1fr)_120px_auto] xl:items-end">
                 <input
                     className={ui.repairDenseInput}
-                    placeholder="Concepto de incremento"
+                    placeholder="Concepto del adicional"
                     value={incrementForm.data.notes}
                     onChange={(event) => incrementForm.setData('notes', event.target.value)}
                 />
@@ -2213,19 +2230,13 @@ function RepairEditCard({
                     onFocus={() => incrementForm.data.amount.trim() === '0' ? incrementForm.setData('amount', '') : undefined}
                     onChange={(event) => incrementForm.setData('amount', event.target.value)}
                 />
-                <input
-                    className={ui.repairDenseInput}
-                    type="date"
-                    value={incrementForm.data.paid_at}
-                    onChange={(event) => incrementForm.setData('paid_at', event.target.value)}
-                />
                 <button
                     type="button"
                     className={buttonClass('soft', 'sm', 'min-h-9 whitespace-nowrap border-[#f59e0b] bg-[#f59e0b] px-3 text-white hover:bg-[#d97706]')}
                     disabled={incrementForm.processing || incrementForm.data.amount.trim() === '' || incrementForm.data.notes.trim() === ''}
                     onClick={submitIncrement}
                 >
-                    Registrar incremento
+                    Agregar adicional
                 </button>
             </div>
 
@@ -2646,7 +2657,7 @@ function RepairEditCard({
                                 <FieldSummary label="Ingreso" value={<HighlightText value={formatLegacyDate(repair.fecha)} term={highlightTerm} />} />
                                 <FieldSummary label="Estimada" value={<><HighlightText value={formatLegacyDate(repair.fecha_estimada)} term={highlightTerm} />{isToday(repair.fecha_estimada) ? <span className="ml-1 rounded-full border border-[#fde68a] bg-[#fef3c7] px-1.5 text-[0.65rem] font-black text-[#92400e]">Hoy</span> : null}{overdueText ? <span className="ml-1 rounded-full border border-[#fecdd3] bg-[#fff1f2] px-1.5 text-[0.65rem] font-black text-[#be123c]">{overdueText}</span> : null}</>} />
                                 <FieldSummary label="Monto" value={formatCurrency(monto)} strong />
-                                <FieldSummary label="Seña" value={senia > 0 ? formatCurrency(senia) : '-'} />
+                                <FieldSummary label="Total pagado" value={senia > 0 ? formatCurrency(senia) : '-'} />
                             </section>
                             <section className="grid gap-2 rounded-md border border-[#cbd5e1] bg-[#f8fafc] p-3">
                                 <div className="text-xs font-black uppercase text-[#475569]">Falla</div>
@@ -2675,8 +2686,8 @@ function RepairEditCard({
                                     <div className="text-xs font-black uppercase text-[#475569]">Movimientos</div>
                                     {payments.slice(0, 5).map((payment) => (
                                         <div key={payment.id} className="flex items-center justify-between gap-2 border-t border-[#e2e8f0] pt-2 first:border-t-0 first:pt-0">
-                                            <span className="font-bold text-[#334155]">{payment.payment_type} · {payment.method}</span>
-                                            <span className="font-black text-[#0f172a]">{formatCurrency(payment.amount)}</span>
+                                            <span className="font-bold text-[#334155]">{payment.payment_type === 'incremento' ? `Adicional · ${payment.notes || 'Sin concepto'}` : `Pago · ${payment.method === 'transferencia' ? 'Transferencia' : 'Efectivo'}`}</span>
+                                            <span className={cn('font-black', payment.payment_type === 'incremento' ? 'text-[#92400e]' : 'text-[#166534]')}>{payment.payment_type === 'incremento' ? '+' : ''}{formatCurrency(payment.amount)}</span>
                                         </div>
                                     ))}
                                 </section>
@@ -2802,129 +2813,165 @@ function RepairEditCard({
                                         />
                                     </>
                                 ) : null}
-                                <div className="grid gap-3 sm:grid-cols-2">
-                                    <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.data.cash_discount_enabled} onChange={(event) => form.setData('cash_discount_enabled', event.target.checked)} disabled={readOnly} />Descuento en efectivo</label>
-                                    <EditField label="Total del trabajo ($)">
-                                        <input className={changedInputClass(form.data.monto, formatAmountInput(repair.monto))} value={form.data.monto} onFocus={() => clearAmountForTyping('monto')} onChange={(event) => form.setData('monto', event.target.value)} disabled={readOnly} />
-                                    </EditField>
-                                    <EditField label="Total pagado">
-                                        <output className="block py-2 text-sm font-bold text-[#0f172a]">{formatCurrency(senia)}</output>
-                                    </EditField>
-                                    <EditField label="Saldo pendiente">
-                                        <output className="block py-2 text-sm font-bold text-[#0f172a]">{formatCurrency(Math.max(0, Number(form.data.monto || 0) - senia))}</output>
-                                    </EditField>
-                                    <div className="min-h-5 text-xs font-semibold leading-5 text-[#475569] sm:col-span-2">
-                                        {transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}
+                                <section aria-label="Importe y pagos" className="grid gap-4 rounded-lg border border-[#94a3b8] bg-white p-3">
+                                    <div className="grid gap-3">
+                                        <h4 className="text-sm font-black text-[#0f172a]">Importe y pagos</h4>
+                                        <div className="grid gap-2 sm:grid-cols-2 sm:items-end">
+                                            <EditField label="Total del trabajo ($)">
+                                                <input className={cn(changedInputClass(form.data.monto, formatAmountInput(repair.monto)), 'font-black tabular-nums')} value={form.data.monto} onFocus={() => clearAmountForTyping('monto')} onChange={(event) => form.setData('monto', event.target.value)} disabled={readOnly} />
+                                            </EditField>
+                                            <div className="grid gap-1.5 text-xs text-[#475569]">
+                                                <label className="flex items-center gap-2 text-sm text-[#0f172a]"><input type="checkbox" checked={form.data.cash_discount_enabled} onChange={(event) => form.setData('cash_discount_enabled', event.target.checked)} disabled={readOnly} />Descuento en efectivo</label>
+                                                <span className="font-semibold">{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}</span>
+                                            </div>
+                                        </div>
                                     </div>
-                                </div>
+                                    {!readOnly || additionalCharges.length > 0 ? (
+                                        <details open={additionalCharges.length > 0} className="group/increment rounded-md border border-[#fed7aa] bg-[#fff7ed]">
+                                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-bold text-[#92400e] [&::-webkit-details-marker]:hidden">
+                                                <span className="flex min-w-0 items-center gap-2"><FaPlus className="shrink-0 text-xs" aria-hidden="true" />{additionalCharges.length > 0 ? 'Adicionales del trabajo' : 'Agregar adicional al trabajo'}</span>
+                                                <span className="flex shrink-0 items-center gap-2 tabular-nums">{additionalCharges.length > 0 ? formatCurrency(additionalTotal) : null}<FaChevronDown className="text-xs transition-transform group-open/increment:rotate-180" aria-hidden="true" /></span>
+                                            </summary>
+                                            <div className="grid gap-2 border-t border-[#fed7aa] p-3">
+                                                {additionalCharges.length > 0 ? (
+                                                    <div className="grid gap-1.5">
+                                                        <p className="text-xs font-semibold text-[#92400e]">Adicionales incluidos en el total del trabajo</p>
+                                                        {additionalCharges.map((charge) => (
+                                                            <div key={charge.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-[#fed7aa] bg-white px-2.5 py-2 text-sm">
+                                                                <div className="min-w-0">
+                                                                    <strong className="block break-words text-[#0f172a]">{charge.notes || 'Adicional sin concepto'}</strong>
+                                                                    <span className="text-xs text-[#475569]">{formatLegacyDate(charge.paid_at)}</span>
+                                                                </div>
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="whitespace-nowrap font-black tabular-nums text-[#92400e]">+{formatCurrency(charge.amount)}</span>
+                                                                    {!readOnly && charge.deleteAction ? <button type="button" className={buttonClass('soft', 'sm', 'border-[#fecdd3] bg-[#fff1f2] text-[#dc2626] hover:bg-[#fee2e2]')} onClick={() => deletePayment(charge.deleteAction)} title="Quitar adicional" aria-label="Quitar adicional"><FaTrashAlt aria-hidden="true" /></button> : null}
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                ) : null}
+                                                {!readOnly ? (
+                                                    <>
+                                                        <p className="text-xs text-[#475569]">Sumá una tarea, repuesto o costo adicional al importe de este trabajo.</p>
+                                                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(7.5rem,0.7fr)]">
+                                                            <EditField label="Reparación o concepto adicional">
+                                                                <input className={changedInputClass(incrementForm.data.notes, '', undefined, false)} placeholder="Ej: cambio de pin de carga" value={incrementForm.data.notes} onChange={(event) => incrementForm.setData('notes', event.target.value)} />
+                                                            </EditField>
+                                                            <EditField label="Importe ($)">
+                                                                <input className={changedInputClass(incrementForm.data.amount, '', undefined, false)} inputMode="decimal" placeholder="0" value={incrementForm.data.amount} onFocus={() => incrementForm.data.amount.trim() === '0' ? incrementForm.setData('amount', '') : undefined} onChange={(event) => incrementForm.setData('amount', event.target.value)} />
+                                                            </EditField>
+                                                        </div>
+                                                        <button type="button" className={buttonClass('soft', 'sm', 'min-h-9 w-full justify-self-end whitespace-nowrap border-[#f59e0b] bg-[#f59e0b] px-3 text-white hover:bg-[#d97706] sm:w-auto')} disabled={incrementForm.processing || !hasCompletePendingIncrement} onClick={submitIncrement}>
+                                                            <FaPlus aria-hidden="true" /> Agregar al trabajo
+                                                        </button>
+                                                        {hasCompletePendingIncrement ? <div className="flex items-center justify-between gap-2 rounded-md bg-white px-2.5 py-2 text-xs font-semibold text-[#92400e]"><span>Total guardado con el adicional</span><strong className="text-sm tabular-nums">{formatCurrency(monto + incrementAmount)}</strong></div> : null}
+                                                        {Object.values(incrementForm.errors).map((error) => <p key={error} role="alert" className="text-sm text-red-700">{error}</p>)}
+                                                    </>
+                                                ) : null}
+                                            </div>
+                                        </details>
+                                    ) : null}
+                                    <div className="grid gap-3 border-t border-[#e2e8f0] pt-3">
+                                        <h4 className="text-sm font-black text-[#0f172a]">{readOnly ? 'Pagos' : 'Pagos parciales'}</h4>
+                                        <details open={partialPayments.length > 0} className="group/payments rounded-md border border-[#e2e8f0] bg-[#f8fafc]">
+                                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
+                                                <span className="font-black text-[#0f172a]">{partialPayments.length > 0 ? `Pagos registrados (${partialPayments.length})` : 'Sin pagos registrados'}</span>
+                                                <FaChevronDown className="text-xs text-[#475569] transition-transform group-open/payments:rotate-180" aria-hidden="true" />
+                                            </summary>
+                                            <div className="grid gap-3 border-t border-[#e2e8f0] p-3">
+                                                {partialPayments.length > 0 ? (
+                                                    <div className="grid gap-1">
+                                                        {partialPayments.map((payment) => {
+                                                            const detail = `${payment.method === 'transferencia' ? 'Transferencia' : 'Efectivo'}${payment.notes ? ` · ${payment.notes}` : ''}`;
+
+                                                            return (
+                                                                <div key={payment.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-md border border-[#e2e8f0] bg-white px-3 py-2 text-sm">
+                                                                    <div className="min-w-0">
+                                                                        <strong className="block text-[#0f172a]">{formatLegacyDate(payment.paid_at)} - {payment.notes === 'Pago final de entrega' ? 'pago final de entrega' : 'pago parcial'}</strong>
+                                                                        <span className="block truncate text-xs font-semibold text-[#475569]">{detail}</span>
+                                                                    </div>
+                                                                    <span className="text-right font-black tabular-nums text-[#166534]">{formatCurrency(payment.amount)}</span>
+                                                                    {!readOnly && payment.updateAction && editingPayment === payment.id ? (
+                                                                        <div className="col-span-2 grid gap-2 border-t border-[#e2e8f0] pt-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))]">
+                                                                            <EditField label="Importe del pago">
+                                                                                <input className={ui.repairDenseInput} type="number" min="0" step="100" value={editPaymentForm.data.amount} onChange={(event) => editPaymentForm.setData('amount', event.target.value)} />
+                                                                            </EditField>
+                                                                            <EditField label="Medio">
+                                                                                <select className={ui.repairDenseInput} value={editPaymentForm.data.method} onChange={(event) => editPaymentForm.setData('method', event.target.value)}>
+                                                                                    <option value="efectivo">Efectivo</option>
+                                                                                    <option value="transferencia">Transferencia</option>
+                                                                                </select>
+                                                                            </EditField>
+                                                                            <EditField label="Fecha">
+                                                                                <input className={ui.repairDenseInput} type="date" value={editPaymentForm.data.paid_at} onChange={(event) => editPaymentForm.setData('paid_at', event.target.value)} />
+                                                                            </EditField>
+                                                                            <div className="col-span-full flex flex-wrap items-center gap-2">
+                                                                                <button type="button" disabled={editPaymentForm.processing} className={buttonClass('primary', 'sm')} onClick={() => editPaymentForm.post(payment.updateAction!, { preserveScroll: true, onSuccess: () => setEditingPayment(null) })}>Guardar pago</button>
+                                                                                <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setEditingPayment(null)}>Cancelar</button>
+                                                                            </div>
+                                                                            {Object.values(editPaymentForm.errors).map((error) => <span key={error} className="text-red-700">{error}</span>)}
+                                                                        </div>
+                                                                    ) : null}
+                                                                    {!readOnly && editingPayment !== payment.id && (payment.updateAction || payment.deleteAction) ? (
+                                                                        <div className="col-span-2 flex flex-wrap justify-end gap-2">
+                                                                            {payment.updateAction ? <button type="button" className={buttonClass('soft', 'sm')} onClick={() => { setEditingPayment(payment.id); editPaymentForm.setData({ amount: String(payment.amount), method: payment.method || 'efectivo', paid_at: payment.paid_at || todayInputValue() }); }}>Modificar pago</button> : null}
+                                                                            {payment.deleteAction ? <button type="button" className={buttonClass('soft', 'sm', 'border-[#fecdd3] bg-[#fff1f2] text-[#dc2626] hover:bg-[#fee2e2]')} onClick={() => deletePayment(payment.deleteAction)} title="Eliminar pago" aria-label="Eliminar pago"><FaTrashAlt aria-hidden="true" /></button> : null}
+                                                                        </div>
+                                                                    ) : null}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <span className="rounded-md border border-dashed border-[#cbd5e1] bg-white px-3 py-3 text-center text-sm font-semibold text-[#475569]">Sin pagos registrados.</span>
+                                                )}
+                                            </div>
+                                        </details>
+                                        {!readOnly ? (
+                                            <div className="grid gap-2">
+                                                <h5 className="text-xs font-bold text-[#334155]">Registrar pago parcial</h5>
+                                                <p className="text-xs text-[#475569]">El pago se guarda al registrarlo y podés editarlo desde el historial.</p>
+                                                <div className="grid items-end gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
+                                                    <EditField label="Importe del pago ($)">
+                                                        <input className={changedInputClass(paymentForm.data.amount, '', undefined, false)} type="number" min="0" step="100" inputMode="numeric" placeholder="Importe" value={paymentForm.data.amount} onChange={(event) => paymentForm.setData('amount', event.target.value)} />
+                                                    </EditField>
+                                                    <EditField label="Medio">
+                                                        <select className={changedInputClass(paymentForm.data.method, 'efectivo', undefined, false)} value={paymentForm.data.method || 'efectivo'} onChange={(event) => paymentForm.setData('method', event.target.value)}>
+                                                            <option value="efectivo">Efectivo</option>
+                                                            <option value="transferencia">Transferencia</option>
+                                                        </select>
+                                                    </EditField>
+                                                    <EditField label="Fecha del pago">
+                                                        <input className={changedInputClass(paymentForm.data.paid_at, todayInputValue(), undefined, false)} type="date" value={paymentForm.data.paid_at} onChange={(event) => paymentForm.setData('paid_at', event.target.value)} />
+                                                    </EditField>
+                                                    <button type="button" className={buttonClass('primary', 'sm', 'col-span-full min-h-10 w-full justify-self-end whitespace-nowrap px-4 sm:w-auto')} disabled={paymentForm.processing || paymentForm.data.amount.trim() === ''} onClick={submitPayment}>
+                                                        Registrar pago
+                                                    </button>
+                                                </div>
+                                                {Object.values(paymentForm.errors).map((error) => <p key={error} role="alert" className="text-sm text-red-700">{error}</p>)}
+                                            </div>
+                                        ) : null}
+                                    </div>
+                                    <div className="grid gap-2 border-t border-[#cbd5e1] pt-3 tabular-nums" aria-live="polite">
+                                        <div className="flex items-center justify-between gap-2 px-1 text-sm font-semibold text-[#334155]">
+                                            <span>Total pagado</span>
+                                            <output aria-label="Total pagado" className="font-black text-[#166534]">{formatCurrency(senia)}</output>
+                                        </div>
+                                        <div className={cn('flex items-center justify-between gap-2 rounded-md border px-3 py-3', pendingBalance === 0 && Number(form.data.monto) > 0 ? 'border-[#86efac] bg-[#f0fdf4] text-[#166534]' : 'border-[#bfdbfe] bg-[#eff6ff] text-[#1e3a8a]')}>
+                                            <span className="text-sm font-black">Saldo pendiente</span>
+                                            <output aria-label="Saldo pendiente" className="text-xl font-black">{formatCurrency(pendingBalance)}</output>
+                                        </div>
+                                    </div>
+                                </section>
                                 {!readOnly ? (
                                     <div className="grid gap-3 rounded-md border border-[#ddd6fe] bg-[#faf5ff] px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                                         <div className="min-w-0">
-                                            <div className="text-sm font-black text-[#0f172a]">Agregar trabajo al mismo modelo</div>
-                                            <div className="truncate text-xs font-semibold text-[#475569]">{repairDisplayModel || 'Modelo sin cargar'}</div>
+                                            <div className="text-sm font-black text-[#0f172a]">Nueva reparación del mismo equipo</div>
+                                            <div className="text-xs font-semibold text-[#475569]">{repairDisplayModel || 'Modelo sin cargar'} · Trabajo con presupuesto y estado propios</div>
                                         </div>
                                         <button type="button" className={buttonClass('primary', 'sm', 'w-full whitespace-nowrap sm:w-auto')} onClick={openAddRepairForSameModel}>
-                                            <FaPlus aria-hidden="true" /> Nuevo trabajo
+                                            <FaPlus aria-hidden="true" /> Nueva reparación
                                         </button>
-                                    </div>
-                                ) : null}
-                                {!readOnly ? (
-                                    <div className="grid gap-2 rounded-lg border border-[#e2e8f0] bg-white p-3">
-                                        <h4 className="text-sm font-bold text-[#0f172a]">Registrar pago parcial</h4>
-                                        <p className="text-xs text-[#475569]">Cada pago se suma al total pagado. Se guarda al registrarlo y puede modificarse o eliminarse del historial.</p>
-                                        <div className="grid items-end gap-2 [grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))]">
-                                            <EditField label="Importe del pago ($)">
-                                                <input className={changedInputClass(paymentForm.data.amount, '', undefined, false)} type="number" min="0" step="100" inputMode="numeric" placeholder="Importe" value={paymentForm.data.amount} onChange={(event) => paymentForm.setData('amount', event.target.value)} />
-                                            </EditField>
-                                            <EditField label="Medio">
-                                                <select className={changedInputClass(paymentForm.data.method, 'efectivo', undefined, false)} value={paymentForm.data.method || 'efectivo'} onChange={(event) => paymentForm.setData('method', event.target.value)}>
-                                                    <option value="efectivo">Efectivo</option>
-                                                    <option value="transferencia">Transferencia</option>
-                                                </select>
-                                            </EditField>
-                                            <EditField label="Fecha del pago">
-                                                <input className={changedInputClass(paymentForm.data.paid_at, todayInputValue(), undefined, false)} type="date" value={paymentForm.data.paid_at} onChange={(event) => paymentForm.setData('paid_at', event.target.value)} />
-                                            </EditField>
-                                            <button type="button" className={buttonClass('primary', 'sm', 'min-h-9 w-full whitespace-nowrap px-4')} disabled={paymentForm.processing || paymentForm.data.amount.trim() === ''} onClick={submitPayment}>
-                                                Registrar pago
-                                            </button>
-                                        </div>
-                                        {Object.values(paymentForm.errors).map((error) => <p key={error} role="alert" className="text-sm text-red-700">{error}</p>)}
-                                    </div>
-                                ) : null}
-                                <details open={payments.length > 0} className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc]">
-                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-sm [&::-webkit-details-marker]:hidden">
-                                        <span className="font-black text-[#0f172a]">Historial de pagos e incrementos ({payments.length})</span>
-                                        <span className="flex items-center gap-2 font-black text-[#0f172a]">
-                                            {formatCurrency(senia)}
-                                            <FaChevronDown className="text-xs text-[#475569]" aria-hidden="true" />
-                                        </span>
-                                    </summary>
-                                    <div className="grid gap-3 border-t border-[#e2e8f0] p-3">
-                                        {payments.length > 0 ? (
-                                            <div className="grid gap-1">
-                                                {payments.map((payment) => {
-                                                    const isIncrement = payment.payment_type === 'incremento';
-                                                    const detail = isIncrement ? payment.notes || 'Sin concepto' : `${payment.method === 'transferencia' ? 'Transferencia' : 'Efectivo'}${payment.notes ? ` · ${payment.notes}` : ''}`;
-
-                                                    return (
-                                                        <div key={payment.id} className="relative grid grid-cols-[1fr_auto] gap-2 rounded-md border border-[#e2e8f0] bg-white px-3 py-2 pr-8 text-sm">
-                                                        <div className="min-w-0">
-                                                            <strong className="block text-[#0f172a]">{formatLegacyDate(payment.paid_at)} - {isIncrement ? 'incremento' : payment.notes === 'Pago final de entrega' ? 'pago final de entrega' : 'pago parcial'}</strong>
-                                                            <span className="block truncate text-xs font-semibold text-[#475569]">{detail}</span>
-                                                        </div>
-                                                        <span className={cn('font-black', isIncrement ? 'text-[#b45309]' : 'text-[#0f172a]')}>{isIncrement ? '+' : ''}{formatCurrency(payment.amount)}</span>
-                                                        {!readOnly && !isIncrement && payment.updateAction ? (
-                                                            <div className="col-span-2">
-                                                                {editingPayment === payment.id ? (
-                                                                    <div className="grid gap-2 sm:grid-cols-4">
-                                                                        <label>Importe<input aria-label="Importe del pago" className={ui.input} type="number" min="0" step="100" value={editPaymentForm.data.amount} onChange={(event) => editPaymentForm.setData('amount', event.target.value)} /></label>
-                                                                        <label>Medio<select className={ui.input} value={editPaymentForm.data.method} onChange={(event) => editPaymentForm.setData('method', event.target.value)}><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>
-                                                                        <label>Fecha<input className={ui.input} type="date" value={editPaymentForm.data.paid_at} onChange={(event) => editPaymentForm.setData('paid_at', event.target.value)} /></label>
-                                                                        <div className="flex gap-2"><button type="button" disabled={editPaymentForm.processing} className={buttonClass('primary', 'sm')} onClick={() => editPaymentForm.post(payment.updateAction!, { preserveScroll: true, onSuccess: () => setEditingPayment(null) })}>Guardar pago</button><button type="button" onClick={() => setEditingPayment(null)}>Cancelar</button></div>
-                                                                        {Object.values(editPaymentForm.errors).map((error) => <span key={error} className="text-red-700">{error}</span>)}
-                                                                    </div>
-                                                                ) : <button type="button" className={buttonClass('soft', 'sm')} onClick={() => { setEditingPayment(payment.id); editPaymentForm.setData({ amount: String(payment.amount), method: payment.method || 'efectivo', paid_at: payment.paid_at || todayInputValue() }); }}>Modificar pago</button>}
-                                                            </div>
-                                                        ) : null}
-                                                        {!readOnly && payment.deleteAction ? (
-                                                            <button
-                                                                type="button"
-                                                                className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-md border border-[#fecdd3] bg-[#fff1f2] text-sm font-black text-[#dc2626] transition hover:bg-[#fee2e2]"
-                                                                onClick={() => deletePayment(payment.deleteAction)}
-                                                                title={isIncrement ? 'Quitar incremento' : 'Eliminar pago'}
-                                                                aria-label={isIncrement ? 'Quitar incremento' : 'Eliminar pago'}
-                                                            >
-                                                                <FaTimes aria-hidden="true" />
-                                                            </button>
-                                                        ) : null}
-                                                    </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        ) : (
-                                            <span className="rounded-md border border-dashed border-[#cbd5e1] bg-white px-3 py-3 text-center text-sm font-semibold text-[#475569]">Sin pagos registrados.</span>
-                                        )}
-                                    </div>
-                                </details>
-                                {!readOnly ? (
-                                    <div className="grid gap-2 rounded-lg border border-[#fed7aa] bg-[#fff7ed] p-3">
-                                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(7.5rem,0.7fr)]">
-                                            <EditField label="Concepto de incremento">
-                                                <input className={changedInputClass(incrementForm.data.notes, '', undefined, false)} placeholder="Ej: pin de carga" value={incrementForm.data.notes} onChange={(event) => incrementForm.setData('notes', event.target.value)} />
-                                            </EditField>
-                                            <EditField label="Importe ($)">
-                                                <input className={changedInputClass(incrementForm.data.amount, '', undefined, false)} inputMode="decimal" placeholder="0" value={incrementForm.data.amount} onFocus={() => incrementForm.data.amount.trim() === '0' ? incrementForm.setData('amount', '') : undefined} onChange={(event) => incrementForm.setData('amount', event.target.value)} />
-                                            </EditField>
-                                        </div>
-                                        <div className="grid gap-2 sm:grid-cols-[minmax(9rem,0.65fr)_minmax(11rem,auto)] sm:items-end">
-                                            <EditField label="Fecha de incremento">
-                                                <input className={changedInputClass(incrementForm.data.paid_at, todayInputValue(), undefined, false)} type="date" value={incrementForm.data.paid_at} onChange={(event) => incrementForm.setData('paid_at', event.target.value)} />
-                                            </EditField>
-                                            <button type="button" className={buttonClass('soft', 'sm', 'min-h-9 whitespace-nowrap border-[#f59e0b] bg-[#f59e0b] px-3 text-white hover:bg-[#d97706]')} disabled={incrementForm.processing || incrementForm.data.amount.trim() === '' || incrementForm.data.notes.trim() === ''} onClick={submitIncrement}>
-                                                Registrar incremento
-                                            </button>
-                                        </div>
                                     </div>
                                 ) : null}
                                 <div className="grid gap-3 sm:grid-cols-2">
@@ -3244,10 +3291,10 @@ function RepairEditCard({
     if (variant === 'desktop') {
         return (
             <>
-                <div className={cn('group/repair-row grid min-h-[72px] w-full items-stretch divide-x divide-slate-200 border-b border-l-4 border-slate-200 bg-white text-[0.78rem] leading-snug transition hover:bg-[#f4f8fe] focus-within:bg-[#f4f8fe] [&>*]:min-w-0 [&>*]:px-2.5 [&>*]:py-2.5', readOnly ? repairDeliveredTableGridClass : repairDesktopTableGridClass, readOnly && '[&>:nth-child(3)]:hidden [&>:nth-child(4)]:hidden [&>:nth-child(6)]:hidden [&>:nth-child(9)]:hidden', isGroupedDesktopRow && 'border-r-2 border-r-[#cbd5e1]', isFirstGroupedDesktopRow && 'border-t-2 border-t-[#cbd5e1]', isLastGroupedDesktopRow && 'border-b-2 border-b-[#cbd5e1]', isGroupedDesktopRow && desktopGroupedRepairClass(rowIndex), hasRepeatedModelInTicket && desktopSameModelAccentClass(repairDisplayModelKey), showSameModelContinuity && sameModelAdjacency.next && 'border-b-transparent', showSameModelContinuity && sameModelAdjacency.previous && 'shadow-[inset_0_1px_0_#f8fafc]', isOverdue(repair) && 'bg-[#fff8f8]', isToday(repair.fecha_estimada) && 'bg-[#fffbeb]')}>
+                <div className={cn('group/repair-row grid min-h-[72px] w-full items-stretch divide-x divide-slate-200 border-b border-l-4 border-slate-200 bg-white text-[0.78rem] leading-snug transition hover:bg-[#f4f8fe] focus-within:bg-[#f4f8fe] [&>*]:min-w-0 [&>*]:px-2.5 [&>*]:py-2.5', readOnly && !fullTableLayout ? repairDeliveredTableGridClass : repairDesktopTableGridClass, readOnly && !fullTableLayout && '[&>:nth-child(3)]:hidden [&>:nth-child(4)]:hidden [&>:nth-child(6)]:hidden [&>:nth-child(9)]:hidden', isGroupedDesktopRow && 'border-r-2 border-r-[#cbd5e1]', isFirstGroupedDesktopRow && 'border-t-2 border-t-[#cbd5e1]', isLastGroupedDesktopRow && 'border-b-2 border-b-[#cbd5e1]', isGroupedDesktopRow && desktopGroupedRepairClass(rowIndex), hasRepeatedModelInTicket && desktopSameModelAccentClass(repairDisplayModelKey), showSameModelContinuity && sameModelAdjacency.next && 'border-b-transparent', showSameModelContinuity && sameModelAdjacency.previous && 'shadow-[inset_0_1px_0_#f8fafc]', isOverdue(repair) && 'bg-[#fff8f8]', isToday(repair.fecha_estimada) && 'bg-[#fffbeb]')}>
                     <div className="sticky left-0 z-[2] grid grid-cols-[minmax(0,1fr)_2.6rem] items-center gap-1 bg-inherit text-center shadow-[1px_0_0_#cbd5e1]">
                         {showDesktopTicketData ? (
-                            <button type="button" className="text-base font-black leading-none text-[#0f172a]" onClick={() => { if (rowTotal > 1 && onToggleDesktopGroup) { if (!desktopGroupExpanded) onToggleDesktopGroup(); } else openQuickView(); }}>#<HighlightText value={repair.id} term={highlightTerm} /></button>
+                            <button type="button" className="text-base font-black leading-none text-[#0f172a]" aria-expanded={onToggleDesktopGroup ? desktopGroupExpanded : undefined} onClick={() => { if (rowTotal > 1 && onToggleDesktopGroup) { if (!desktopGroupExpanded) onToggleDesktopGroup(); } else openQuickView(); }}>#<HighlightText value={repair.id} term={highlightTerm} /></button>
                         ) : (
                             <span aria-hidden="true" />
                         )}
@@ -3294,7 +3341,7 @@ function RepairEditCard({
                     </button>
                     <div className={cn('relative flex flex-col items-center justify-center gap-1 pl-2 before:absolute before:bottom-2 before:left-0 before:top-2 before:w-1 before:rounded-full', repairStatusRailFillClass(repair.estado))}>
                         {readOnly ? (
-                            <><span className="text-center text-xs font-semibold text-slate-700">{formatLegacyDate(repair.fecha_entregado)}</span><span className="text-center text-[0.65rem] text-slate-500">{deliveredDetailLabel(repair.fecha_entregado)}</span></>
+                            <><span className="text-center text-xs font-semibold text-slate-700">{archived ? 'Archivada' : formatLegacyDate(repair.fecha_entregado)}</span><span className="text-center text-[0.65rem] text-slate-500">{archived ? formatLegacyDate(repair.archivado_at) : deliveredDetailLabel(repair.fecha_entregado)}</span></>
                         ) : <>
                         <button
                             type="button"
@@ -3425,7 +3472,7 @@ function RepairEditCard({
                                 )}
                             />
                         ) : null}
-                        {seniaLabel ? <FieldSummary label="Seña" value={formatCurrency(senia)} onClick={openInlineEditor} /> : null}
+                        {seniaLabel ? <FieldSummary label="Total pagado" value={formatCurrency(senia)} onClick={openInlineEditor} /> : null}
                         {unlockLabel ? <FieldSummary label="Desbloqueo" value={unlockLabel} onClick={openInlineEditor} /> : null}
                         {accessoriesLabel ? <FieldSummary label="Incluye" value={<HighlightText value={accessoriesLabel} term={highlightTerm} />} onClick={openInlineEditor} /> : null}
                     </div>
@@ -3498,6 +3545,7 @@ export function RepairDesktopRow({
     rowTotal = ticket.repairs.length,
     desktopGroupExpanded = true,
     onToggleDesktopGroup,
+    fullTableLayout = false,
     archived = false,
     statusLabel,
     highlightTerm,
@@ -3512,6 +3560,7 @@ export function RepairDesktopRow({
     rowTotal?: number;
     desktopGroupExpanded?: boolean;
     onToggleDesktopGroup?: () => void;
+    fullTableLayout?: boolean;
     archived?: boolean;
     statusLabel?: (repair: RepairOrderView) => string;
     highlightTerm?: string;
@@ -3542,6 +3591,7 @@ export function RepairDesktopRow({
                 rowTotal={rowTotal}
                 desktopGroupExpanded={desktopGroupExpanded}
                 onToggleDesktopGroup={onToggleDesktopGroup}
+                fullTableLayout={fullTableLayout}
                 archived={archived}
                 statusLabel={statusLabel}
                 highlightTerm={highlightTerm}
@@ -3553,7 +3603,7 @@ export function RepairDesktopRow({
 }
 
 export function RepairTicketPanel({
-    ticket,
+    ticket: matchingTicket,
     serviceCategories,
     serviceTemplates = [],
     partInventory = [],
@@ -3562,10 +3612,15 @@ export function RepairTicketPanel({
     archived = false,
     statusLabel,
     highlightTerm,
+    expandSearchResults = false,
 }: RepairTicketPanelProps): JSX.Element {
     const [addOpen, setAddOpen] = useState(false);
     const [addBaseRepair, setAddBaseRepair] = useState<RepairOrderView | null>(null);
     const [desktopGroupExpanded, setDesktopGroupExpanded] = useState(false);
+    const [searchExpanded, setSearchExpanded] = useState(false);
+    const completeTicket = expandSearchResults ? completeSearchTicket(matchingTicket) : matchingTicket;
+    const canExpandSearch = expandSearchResults && completeTicket.repairs.length > matchingTicket.repairs.length;
+    const ticket = canExpandSearch && searchExpanded ? completeTicket : matchingTicket;
     const desktopRepairs = desktopGroupExpanded ? ticket.repairs : ticket.repairs.slice(0, 1);
 
     const openAddRepair = (baseRepair?: RepairOrderView): void => {
@@ -3583,7 +3638,7 @@ export function RepairTicketPanel({
             <header className="flex flex-col gap-2 rounded-lg border border-[#cbd5e1] bg-[#f8fafc] px-3 py-3 md:flex-row md:items-start md:justify-between max-xl:border-0 max-xl:border-b max-xl:border-[#e2e8f0] max-xl:bg-white max-xl:p-0 max-xl:pb-2">
                 <div className="min-w-0 max-xl:grid max-xl:grid-cols-[minmax(0,1fr)] max-xl:gap-2">
                     <div className="max-xl:rounded-lg max-xl:border max-xl:border-[#111827] max-xl:bg-[#111827] max-xl:px-3 max-xl:py-2">
-                        <p className="text-[0.78rem] font-semibold text-[#475569] md:text-xs max-xl:text-[0.68rem] max-xl:font-black max-xl:uppercase max-xl:text-[#cbd5e1]">Ticket #{ticket.id}</p>
+                        <p className="text-[0.78rem] font-semibold text-[#475569] md:text-xs max-xl:text-[0.68rem] max-xl:font-black max-xl:uppercase max-xl:text-[#cbd5e1]">{canExpandSearch ? <button type="button" className="inline-flex items-center gap-2 underline" aria-expanded={searchExpanded} onClick={() => setSearchExpanded((expanded) => !expanded)}>Ticket #{ticket.id} <span>{searchExpanded ? 'Ocultar trabajos' : `Ver ${completeTicket.repairs.length} trabajos`}</span></button> : `Ticket #${ticket.id}`}</p>
                         <h3 className="truncate text-[1rem] font-extrabold tracking-tight text-[#0f172a] md:text-2xl max-xl:text-[1.22rem] max-xl:font-black max-xl:uppercase max-xl:leading-tight max-xl:text-white">{ticket.nombre_cliente}{Number(ticket.dni) > 0 && Number(ticket.dni) !== 12345678 ? <span className="xl:hidden"> - {ticket.dni}</span> : null}</h3>
                     </div>
                     <div className="hidden flex-wrap gap-x-2 gap-y-0.5 xl:flex text-[0.78rem] font-semibold text-[#475569] md:gap-2 md:text-sm max-xl:gap-1.5 max-xl:text-[0.73rem]">
@@ -3684,7 +3739,7 @@ export function RepairTicketPanel({
                                         {isToday(first.fecha_estimada) ? <span className="text-[#92400e]">Hoy</span> : null}
                                         {overdueLabel(first) ? <span className="text-[#be123c]">{overdueLabel(first)}</span> : null}
                                     </div> : null}
-                                    <MobileDevicePhotos repairs={group} readOnly={readOnly} />
+                                    <MobileDevicePhotos repairs={group} readOnly={readOnly || (searchExpanded && group.some((repair) => repair.entregado === 'si' || Boolean(repair.archivado_at)))} />
                                 </div>
                             )}
                             {group.map((repair) => (
@@ -3693,13 +3748,13 @@ export function RepairTicketPanel({
                                     repair={repair}
                                     serviceCategories={serviceCategories}
                                     partInventory={partInventory}
-                                    readOnly={readOnly}
+                                    readOnly={searchExpanded ? repair.entregado === 'si' || Boolean(repair.archivado_at) : readOnly}
                                     ticket={ticket}
                                     variant="mobile"
                                     rowIndex={ticket.repairs.indexOf(repair)}
                                     rowTotal={ticket.repairs.length}
-                                    archived={archived}
-                                    statusLabel={statusLabel}
+                                    archived={searchExpanded ? Boolean(repair.archivado_at) : archived}
+                                    statusLabel={searchExpanded ? (item) => item.archivado_at ? 'Archivada' : item.entregado === 'si' ? 'Entregado' : compactStatus(item.estado) : statusLabel}
                                     highlightTerm={highlightTerm}
                                     onAddRepair={openAddRepair}
                                 />

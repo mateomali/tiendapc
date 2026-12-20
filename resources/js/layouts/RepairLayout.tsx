@@ -1,13 +1,14 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PropsWithChildren, ReactNode } from 'react';
-import { FaArchive, FaChartBar, FaClipboardCheck, FaCog, FaDatabase, FaExternalLinkAlt, FaHistory, FaHome, FaInbox, FaList, FaPowerOff, FaSearch, FaStickyNote, FaTools } from 'react-icons/fa';
+import { FaArchive, FaChartBar, FaClipboardCheck, FaCog, FaDatabase, FaExternalLinkAlt, FaHistory, FaHome, FaInbox, FaList, FaPowerOff, FaPrint, FaSearch, FaStickyNote, FaTools } from 'react-icons/fa';
 import { FlashMessages } from '../components/FlashMessages';
 import type { SharedPageProps } from '../types';
 import { cn } from '../utils';
 
 interface RepairLayoutProps extends PropsWithChildren {
     title: string;
+    showStoreCard?: boolean;
 }
 
 interface NavItem {
@@ -41,7 +42,7 @@ function isNavMatch(currentUrl: string, match: string): boolean {
     return currentUrl === match || currentUrl.startsWith(`${match}/`) || currentUrl.startsWith(`${match}?`);
 }
 
-export function RepairLayout({ children, title }: RepairLayoutProps): JSX.Element {
+export function RepairLayout({ children, title, showStoreCard = false }: RepairLayoutProps): JSX.Element {
     const page = usePage<SharedPageProps>();
     const currentUrl = page.url;
     const { auth } = page.props;
@@ -101,6 +102,7 @@ export function RepairLayout({ children, title }: RepairLayoutProps): JSX.Elemen
         {
             label: 'Accesos',
             items: [
+                ...(showStoreCard ? [{ href: route('repairs.store_card'), label: 'Imprimir tarjeta local', shortLabel: 'Tarjeta', match: '/consulta/tarjeta-local', icon: <FaPrint aria-hidden="true" /> }] : []),
                 { href: route('admin.products.index'), label: 'Productos y ventas', shortLabel: 'Prod.', match: '/admin/productos', icon: <FaExternalLinkAlt aria-hidden="true" /> },
                 { href: route('repairs.tracking'), label: 'Consulta publica', shortLabel: 'Publica', match: '/reparacion', icon: <FaSearch aria-hidden="true" /> },
                 { href: route('store.catalog'), label: 'Tienda', shortLabel: 'Tienda', match: '/productos', icon: <FaHome aria-hidden="true" /> },

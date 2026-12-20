@@ -1,15 +1,16 @@
 @layer utilities {
-.product-bulk.product-bulk { display: grid; gap: 16px; scroll-margin-top: 16px; border: 1px solid #a9bdd6; border-radius: 8px !important; padding: 20px !important; background: white; box-shadow: none !important; }
+.product-bulk.product-bulk { display: grid; gap: 8px; scroll-margin-top: 16px; border: 1px solid #a9bdd6; border-radius: 8px !important; padding: 12px !important; background: white; box-shadow: none !important; }
+.product-bulk .product-bulk-heading > button { cursor: pointer; color: #315584; text-decoration: underline; font-size: 13px; }
 .product-bulk .product-bulk-heading, .product-bulk .product-bulk-selection, .product-bulk .product-bulk-submit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .product-bulk .product-bulk-heading h3 { font-weight: 700; color: #172b46; }
 .product-bulk .product-bulk-heading p { margin-top: 6px; font-size: 13px; color: #475569; }
 .product-bulk .product-bulk-heading > strong { font-size: 14px; color: #2456b4; }
-.product-bulk .product-bulk-selection { border-block: 1px solid #e2e8f0; padding-block: 12px; font-size: 13px; }
+.product-bulk .product-bulk-selection { border-block: 1px solid #e2e8f0; padding-block: 8px; font-size: 13px; }
 .product-bulk .product-bulk-selection label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .product-bulk .product-bulk-selection button { text-decoration: underline; cursor: pointer; color: #315584; }
 .product-bulk .product-bulk-selection button:disabled { opacity: .45; cursor: default; }
 .product-bulk form, .product-bulk fieldset { padding: 0 !important; border: 0; box-shadow: none !important; min-width: 0; }
-.product-bulk fieldset { display: grid; gap: 16px; }
+.product-bulk fieldset { display: grid; gap: 8px; }
 .product-bulk .product-bulk-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .product-bulk .product-bulk-options button { display: grid; gap: 6px; text-align: left; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; cursor: pointer; background: #fff; }
 .product-bulk .product-bulk-options strong { font-size: 13px; font-weight: 650; color: #172b46; }

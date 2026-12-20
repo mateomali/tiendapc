@@ -34,6 +34,12 @@ Use the bundled PHP first, preferably `C:\tiendapc\.tools\php-8.3.31\php.exe`, b
 
 # Hostinger bundle
 
+Persistent user preference:
+
+- "bundle seguro hostinger": generate and deliver the complete upload bundle using the safe builder below.
+- "bundle rapido hostinger": generate and deliver an incremental ZIP containing only the latest changes since the last commit (unless the user specifies another base), including new files and any required compiled assets and manifest dependencies. Preserve the full deployment paths so extracting or dragging the contents into `public_html` applies the update directly. Provide a list of destination paths. Do not deliver the full bundle for this request.
+- Both bundles must be ready for `public_html`, preserve server credentials and data, and exclude local `.env` files, databases, logs and backups. For incremental bundles, verify dependencies and state any required deletions or database steps explicitly.
+
 When the user asks to create a safe Hostinger bundle, use:
 
 ```powershell

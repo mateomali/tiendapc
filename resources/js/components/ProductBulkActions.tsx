@@ -28,12 +28,13 @@ const actions = [
 type Action = typeof actions[number]['key'];
 interface Payload { ids: number[]; action: string; category_id: string; offer_percent: string; increase_percent: string }
 
-export function ProductBulkActions({ products, selectedIds, categories, onSelectionChange, pendingCount }: {
+export function ProductBulkActions({ products, selectedIds, categories, onSelectionChange, pendingCount, onClose }: {
     products: Item[];
     selectedIds: number[];
     categories: { id: number; name: string }[];
     onSelectionChange: (ids: number[]) => void;
     pendingCount: number;
+    onClose: () => void;
 }): JSX.Element {
     const form = useForm<Payload>({ ids: [], action: '', category_id: '', offer_percent: '', increase_percent: '' });
     const selected = products.filter((p) => selectedIds.includes(p.id));
@@ -93,7 +94,7 @@ export function ProductBulkActions({ products, selectedIds, categories, onSelect
     };
 
     return <section id="acciones-masivas" className="product-bulk" aria-labelledby="bulk-heading">
-        <div className="product-bulk-heading"><div><h3 id="bulk-heading">Acciones masivas</h3><p>1. Seleccioná productos · 2. Elegí una acción · 3. Revisá y aplicá</p></div><strong role="status">{selected.length} seleccionados</strong></div>
+        <div className="product-bulk-heading"><h3 id="bulk-heading">Acciones masivas</h3><strong role="status">{selected.length} seleccionados</strong><button type="button" onClick={onClose}>Cerrar</button></div>
         <div className="product-bulk-selection">
             <label><input ref={checkbox} type="checkbox" checked={allSelected} disabled={products.length === 0 || form.processing} onChange={(event) => onSelectionChange(event.target.checked ? products.map((p) => p.id) : [])} />Seleccionar los {products.length} resultados del filtro</label>
             <button type="button" disabled={selected.length === 0 || form.processing} onClick={() => onSelectionChange([])}>Quitar selección</button>
@@ -101,12 +102,7 @@ export function ProductBulkActions({ products, selectedIds, categories, onSelect
         <form onSubmit={submit}>
             <fieldset disabled={form.processing}>
                 <legend className="sr-only">Elegir acción masiva</legend>
-                <div className="product-bulk-options">{actions.map((a) => {
-                    const count = selected.filter((p) => applicable(p, a.key)).length;
-                    return <button key={a.key} type="button" aria-pressed={form.data.action === a.key} onClick={() => { form.setData('action', a.key); form.clearErrors(); }}>
-                        <strong>{a.label}</strong><span>{a.hint}</span>{selected.length > 0 ? <span>{count} aplicable(s)</span> : null}
-                    </button>;
-                })}</div>
+                <label className="product-bulk-field">Acción<select value={form.data.action} onChange={(event) => { form.setData('action', event.target.value); form.clearErrors(); }}><option value="">Elegir acción…</option>{actions.map((a) => <option key={a.key} value={a.key}>{a.label}{selected.length > 0 ? ` (${selected.filter((p) => applicable(p, a.key)).length} aplicables)` : ''}</option>)}</select></label>
                 {action ? <div className="product-bulk-detail">
                     <h4>{action.label}</h4><p>{descriptions[action.key]}</p>
                     {action.key === 'set_category' ? <label className="product-bulk-field">Categoría de destino<select required value={form.data.category_id} onChange={(event) => form.setData('category_id', event.target.value)}><option value="">Elegir categoría</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label> : null}
@@ -115,10 +111,10 @@ export function ProductBulkActions({ products, selectedIds, categories, onSelect
                         : eligible.length === 0 ? <p role="status">Esta acción no corresponde a los productos seleccionados.</p>
                             : <p role="status"><strong>{eligible.length} producto(s) para actualizar.</strong> {selected.length - eligible.length > 0 ? `${selected.length - eligible.length} sin cambios: están en otro estado o ya tienen el valor elegido.` : ''}</p>}
                     {parametersValid && eligible.length > 0 ? <div className="product-bulk-preview"><p>Vista previa{eligible.length > 5 ? ` · Primeros 5 de ${eligible.length}` : ''}</p><div><table><thead><tr><th>Producto</th><th>{action.key === 'increase_prices' || action.key === 'apply_offer' ? 'Precio de venta actual' : 'Estado actual'}</th><th>Resultado</th></tr></thead><tbody>{eligible.slice(0, 5).map((p) => <tr key={p.id}><td>{p.name}</td><td>{action.key === 'increase_prices' || action.key === 'apply_offer' ? formatCurrency(p.price) : action.key === 'set_category' ? categories.find((c) => c.id === p.category_id)?.name ?? 'Sin categoría' : action.key === 'clear_offer' ? p.offer_price == null ? 'Con fechas de oferta' : formatCurrency(p.offer_price) : p.deleted_at ? 'En papelera' : p.is_active ? 'Visible' : 'Oculto'}</td><td>{result(p)}</td></tr>)}</tbody></table></div></div> : null}
-                </div> : <p className="product-bulk-empty">Elegí la acción que querés realizar. Solo se aplicará a los productos seleccionados del filtro actual.</p>}
+                </div> : null}
                 {pendingCount > 0 ? <p role="status" className="product-bulk-warning">Hay {pendingCount} producto(s) con cambios sin guardar. Guardalos o descartalos antes de aplicar acciones masivas.</p> : null}
                 {Object.keys(form.errors).length > 0 ? <div role="alert" className="product-bulk-error">{Object.entries(form.errors).map(([key, message]) => <p key={key}>{message}</p>)}</div> : null}
-                <div className="product-bulk-submit"><span>{form.processing ? 'Aplicando cambios…' : 'La vista previa usa los datos guardados.'}</span><button type="submit" disabled={!parametersValid || eligible.length === 0 || pendingCount > 0 || form.processing}>{form.processing ? 'Aplicando…' : `Aplicar a ${eligible.length} producto(s)`}</button></div>
+                {action ? <div className="product-bulk-submit"><span>{form.processing ? 'Aplicando cambios…' : 'La vista previa usa los datos guardados.'}</span><button type="submit" disabled={!parametersValid || eligible.length === 0 || pendingCount > 0 || form.processing}>{form.processing ? 'Aplicando…' : `Aplicar a ${eligible.length} producto(s)`}</button></div> : null}
             </fieldset>
         </form>
     </section>;

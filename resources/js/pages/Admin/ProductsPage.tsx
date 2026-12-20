@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { FaCopy, FaEdit, FaSave, FaSearch, FaTrash, FaUndo } from 'react-icons/fa';
 import { AdminLayout } from '../../layouts/AdminLayout';
+import { ProductImageEditor } from '../../components/ProductImageEditor';
 import { ProductBulkActions } from '../../components/ProductBulkActions';
 import { buttonClass, inlineFeedbackClass, stateChipClass, ui } from '../../ui';
 import { cn, formatCurrency } from '../../utils';
@@ -97,6 +98,9 @@ interface QuickCreateFormData {
 }
 
 interface InlineProductState {
+    image_url: string;
+    image_url_2: string;
+    image_url_3: string;
     category_id: string;
     name: string;
     sku: string;
@@ -460,6 +464,9 @@ function ProductInlineRow({
     skuEnabled: boolean;
 }): JSX.Element {
     const initialForm = useMemo<InlineProductState>(() => ({
+        image_url: product.image_url ?? '',
+        image_url_2: product.image_url_2 ?? '',
+        image_url_3: product.image_url_3 ?? '',
         category_id: product.category_id ? String(product.category_id) : '',
         name: product.name,
         sku: product.sku ?? '',
@@ -532,9 +539,9 @@ function ProductInlineRow({
         cash_price: form.cash_price.trim() === '' ? '' : Number(form.cash_price),
         stock: product.stock ?? 0,
         stock_status: product.stock_status ?? 'instock',
-        image_url: product.image_url ?? '',
-        image_url_2: product.image_url_2 ?? '',
-        image_url_3: product.image_url_3 ?? '',
+        image_url: form.image_url,
+        image_url_2: form.image_url_2,
+        image_url_3: form.image_url_3,
         is_featured: form.is_featured ? 1 : 0,
         is_active: form.is_active ? 1 : 0,
     };
@@ -616,9 +623,7 @@ function ProductInlineRow({
                 ) : null}
             </td>
             <td className={`${ui.tableCell} w-[72px] !px-1.5 !py-2`} data-label="Imagen">
-                <div className="flex h-14 w-16 items-center justify-center overflow-hidden rounded-lg border border-sky-100 bg-sky-50 text-center text-[0.58rem] font-bold text-ink-700">
-                    {product.image_url ? <img src={product.image_url} alt={product.name} className="h-full w-full object-contain" /> : <span>Sin foto</span>}
-                </div>
+                <ProductImageEditor name={form.name} images={form} className="flex h-14 w-16 items-center justify-center overflow-hidden rounded-lg border border-sky-100 bg-sky-50 text-center text-[0.58rem] font-bold text-ink-700" onChange={(slot, url) => { setForm((current) => ({ ...current, [slot]: url })); markDirty(); }} />
             </td>
             <td className={`${ui.tableCell} min-w-[260px] !px-1.5 !py-2`} data-label="Producto">
                 <input
@@ -847,6 +852,9 @@ function ProductMobileCard({
     skuEnabled: boolean;
 }): JSX.Element {
     const initialForm = useMemo<InlineProductState>(() => ({
+        image_url: product.image_url ?? '',
+        image_url_2: product.image_url_2 ?? '',
+        image_url_3: product.image_url_3 ?? '',
         category_id: product.category_id ? String(product.category_id) : '',
         name: product.name,
         sku: product.sku ?? '',
@@ -919,9 +927,9 @@ function ProductMobileCard({
         cash_price: form.cash_price.trim() === '' ? '' : Number(form.cash_price),
         stock: product.stock ?? 0,
         stock_status: product.stock_status ?? 'instock',
-        image_url: product.image_url ?? '',
-        image_url_2: product.image_url_2 ?? '',
-        image_url_3: product.image_url_3 ?? '',
+        image_url: form.image_url,
+        image_url_2: form.image_url_2,
+        image_url_3: form.image_url_3,
         is_featured: form.is_featured ? 1 : 0,
         is_active: form.is_active ? 1 : 0,
     };
@@ -985,9 +993,7 @@ function ProductMobileCard({
         >
             <div className="grid grid-cols-[4.25rem_minmax(0,1fr)] gap-2 sm:grid-cols-[5rem_minmax(0,1fr)] sm:gap-3">
                 <div className="grid gap-2">
-                    <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-sky-100 bg-sky-50 text-center text-xs font-black text-ink-700">
-                        {product.image_url ? <img src={product.image_url} alt={product.name} className="h-full w-full object-contain" /> : <span>Sin foto</span>}
-                    </div>
+                    <ProductImageEditor name={form.name} images={form} className="flex aspect-square items-center justify-center overflow-hidden rounded-xl border border-sky-100 bg-sky-50 text-center text-xs font-black text-ink-700" onChange={(slot, url) => { setForm((current) => ({ ...current, [slot]: url })); markDirty(); }} />
                     <label className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-100 bg-white px-2 py-2 text-xs font-black text-ink-800">
                         <input type="checkbox" aria-label={`Seleccionar ${product.name}`} checked={isSelected} onChange={onToggleSelection} />
                         <span>#{product.id}</span>
@@ -1226,14 +1232,16 @@ export default function ProductsPage({
     );
     const savedFilters = hasIncomingFilters ? null : savedFiltersRef.current;
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [bulkPanelOpen, setBulkPanelOpen] = useState(false);
     const [bulkPanelVisible, setBulkPanelVisible] = useState(false);
     useEffect(() => {
+        setBulkPanelVisible(false);
         const target = document.getElementById('acciones-masivas');
         if (!target) return;
         const observer = new IntersectionObserver(([entry]) => setBulkPanelVisible(entry.isIntersecting));
         observer.observe(target);
         return () => observer.disconnect();
-    }, []);
+    }, [bulkPanelOpen]);
     const [pendingProductIds, setPendingProductIds] = useState<number[]>([]);
     const [visibleMobileProductCount, setVisibleMobileProductCount] = useState(MOBILE_PRODUCT_BATCH_SIZE);
     const pendingSaveHandlersRef = useRef<Map<number, () => Promise<void>>>(new Map());
@@ -1595,7 +1603,7 @@ export default function ProductsPage({
                     <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setOpenPanel(openPanel === 'alerts' ? null : 'alerts')}>
                         Alertas
                     </button>
-                    <a href="#acciones-masivas" className={buttonClass('primary', 'sm')}>Acciones masivas</a>
+                    <button type="button" className={buttonClass(bulkPanelOpen ? 'primary' : 'soft', 'sm')} aria-expanded={bulkPanelOpen} aria-controls="acciones-masivas" onClick={() => setBulkPanelOpen(!bulkPanelOpen)}>Acciones masivas</button>
                     <button type="button" className={buttonClass('soft', 'sm')} onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>
                         {density === 'compact' ? 'Compacta' : 'Comoda'}
                     </button>
@@ -1774,7 +1782,7 @@ export default function ProductsPage({
                 ) : null}
             </section>
 
-            <ProductBulkActions products={products} selectedIds={selectedIds} categories={sortedCategories} onSelectionChange={setSelectedIds} pendingCount={pendingProductIds.length} />
+            {bulkPanelOpen ? <ProductBulkActions products={products} selectedIds={selectedIds} categories={sortedCategories} onSelectionChange={setSelectedIds} pendingCount={pendingProductIds.length} onClose={() => setBulkPanelOpen(false)} /> : null}
 
             <section className={ui.sectionCardTight}>
                 <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-xl border border-sky-100 bg-[linear-gradient(90deg,#eff6ff_0%,#ffffff_50%,#eff6ff_100%)] px-3 py-2 shadow-[0_8px_18px_rgba(15,45,103,0.08)] sm:items-center">
@@ -1906,7 +1914,7 @@ export default function ProductsPage({
                     </table>
                 </div>
             </section>
-            {selectedIds.length > 0 && !hasPendingChanges && !bulkPanelVisible ? <div className="fixed bottom-3 left-3 right-3 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-4 py-3 shadow-sm">
+            {bulkPanelOpen && selectedIds.length > 0 && !hasPendingChanges && !bulkPanelVisible ? <div className="fixed bottom-3 left-3 right-3 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-4 py-3 shadow-sm">
                 <strong className="text-sm">{selectedIds.length} seleccionados</strong><a href="#acciones-masivas" className="text-sm font-semibold text-brand-700 underline">Acciones masivas ↑</a><button type="button" className="text-sm underline" onClick={() => setSelectedIds([])}>Quitar selección</button>
             </div> : null}
             {hasPendingChanges ? (

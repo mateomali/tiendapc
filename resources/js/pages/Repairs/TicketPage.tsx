@@ -1,11 +1,13 @@
 import { Head, Link } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toDataURL } from 'qrcode';
 import { normalizePartAccessories, partAccessoriesLabel } from '../../components/RepairPartAccessoriesFields';
 import type { RepairOrderView, RepairTicketView } from '../../types';
 import { repairButtonClass as buttonClass } from '../../repairUi';
 import { formatCurrency } from '../../utils';
 import { repairFinancialSummary, ticketFinancialSummary, type TicketPricingSettings } from '../../repairPricing';
+import { StoreTicketHeader } from '../../components/StoreTicketHeader';
 
 interface TicketPageProps {
     ticket: RepairTicketView;
@@ -22,6 +24,7 @@ interface TicketPageProps {
 
 export default function TicketPage({ ticket, businessHours, ticketPricing, ticketMode = 'intake', returnUrl }: TicketPageProps): JSX.Element {
     const [qrUrl, setQrUrl] = useState<string>('');
+    const [printingLabels, setPrintingLabels] = useState(false);
     const now = new Date();
     const fecha = now.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const hora = now.toLocaleTimeString('es-AR', { hour: '2-digit', hour12: false, minute: '2-digit' });
@@ -114,7 +117,20 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
         window.requestAnimationFrame(() => window.print());
     }, []);
 
+    useEffect(() => {
+        const resetPrintMode = (): void => setPrintingLabels(false);
+        window.addEventListener('afterprint', resetPrintMode);
+
+        return () => window.removeEventListener('afterprint', resetPrintMode);
+    }, []);
+
+    const printLabels = (): void => {
+        flushSync(() => setPrintingLabels(true));
+        window.print();
+    };
+
     const printTicket = (): void => {
+        flushSync(() => setPrintingLabels(false));
         window.requestAnimationFrame(() => window.print());
     };
 
@@ -129,6 +145,9 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                     <button type="button" className={buttonClass('primary', 'sm')} onClick={printTicket}>
                         {isDeliveryTicket ? 'Imprimir comprobante' : 'Imprimir'}
                     </button>
+                    <button type="button" className={buttonClass('soft', 'sm')} onClick={printLabels} disabled={repairPrintGroups.length === 0}>
+                        Imprimir etiquetas
+                    </button>
                     {ticket.whatsappUrl ? (
                         <a href={ticket.whatsappUrl} className={buttonClass('soft', 'sm')} target="_blank" rel="noreferrer">
                             Enviar
@@ -136,34 +155,24 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                     ) : null}
                 </div>
 
-                <main className="mx-auto h-auto min-h-0 w-[80mm] rounded-[10px] border border-[#dbe7f6] bg-white px-[5px] py-[7px] font-[Arial,Helvetica,sans-serif] text-[12px] font-bold uppercase leading-[1.2] tracking-[0.01em] text-black shadow-[0_16px_34px_rgba(15,23,42,0.16)] print:mx-auto print:h-auto print:min-h-0 print:w-[80mm] print:rounded-none print:border-0 print:px-[4mm] print:pt-[4mm] print:pb-[2mm] print:shadow-none">
+                <main className={`mx-auto h-auto min-h-0 w-[80mm] rounded-[10px] border border-[#dbe7f6] bg-white px-[12px] py-[12px] font-[Arial,Helvetica,sans-serif] text-[12px] font-normal uppercase leading-[1.4] tracking-[0.01em] text-black shadow-[0_16px_34px_rgba(15,23,42,0.16)] print:mx-auto print:h-auto print:min-h-0 print:w-[80mm] print:rounded-none print:border-0 print:px-[4mm] print:pt-[4mm] print:pb-[2mm] print:shadow-none ${printingLabels ? 'print:hidden' : ''}`}>
                     <div className="hidden print:block print:h-[4mm]" />
 
-                    <header className="text-center">
-                        <div className="text-[21px] font-black leading-[1.02] tracking-[0.06em]">SUDOKU</div>
-                        <div className="text-[11px] leading-[1.15]">AV. JOSE DE SAN MARTIN 2658 - MERLO</div>
-                        <div className="mx-auto my-[3px] w-full border-t border-dashed border-black pt-[3px]">
-                            <span className="text-[10px] leading-[1.05]">WHATSAPP: </span>
-                            <strong className="text-[12.5px] leading-[1.05] tracking-[0.02em]">1128974824</strong>
-                        </div>
-                        <div className="mx-auto mt-[2px] max-w-[68mm] text-[9.5px] leading-[1.15]">HORARIO DE ATENCION: {businessHours}</div>
-                    </header>
+                    <StoreTicketHeader businessHours={businessHours} />
 
-                    <div className="my-[5px] border-t border-dashed border-black" />
+                    <div className="my-[10px] border-t border-dashed border-black" />
 
                     <section>
-                        <div className="mb-[3px] text-[12px]">{isDeliveryTicket ? 'COMPROBANTE DE ENTREGA' : hasIncrements ? 'TICKET ACTUALIZADO' : 'COMPROBANTE DE INGRESO'}</div>
+                        <div className="mb-[6px] text-center text-[12px] font-bold">{isDeliveryTicket ? 'COMPROBANTE DE ENTREGA' : hasIncrements ? 'TICKET ACTUALIZADO' : 'COMPROBANTE DE INGRESO'}</div>
                         {!isDeliveryTicket ? <TicketLine label="ORDEN N:" value={`#${ticket.id}`} variant="highlight" /> : null}
                         <TicketLine label="CLIENTE:" value={ticket.nombre_cliente} />
                         {!ticket.hasClientDni ? <TicketLine label="CODIGO:" value={trackingVerifier} /> : null}
                         {!isDeliveryTicket ? <TicketLine label="FECHA DE INGRESO:" value={formatIntakeDate(ticket.fecha)} /> : null}
-                        {isDeliveryTicket || formatIntakeDate(ticket.fecha) !== fecha ? <TicketLine label={isDeliveryTicket ? 'FECHA:' : 'IMPRESION:'} value={fecha} /> : null}
+                        {isDeliveryTicket || formatIntakeDate(ticket.fecha) !== fecha ? <TicketLine label={isDeliveryTicket ? 'FECHA:' : 'REIMPRESIÓN:'} value={fecha} /> : null}
                         {isDeliveryTicket ? <TicketLine label="HORA:" value={hora} /> : null}
                     </section>
 
-                    <div className="my-[5px] border-t border-dashed border-black" />
-
-                    <section>
+                    <section aria-label="Equipos y reparaciones" className="mt-[16px] flex flex-col gap-[20px]">
                         {repairPrintGroups.map((group, groupIndex) => {
                             const activeItems = group.items.filter((item) => !item.isCancelled);
                             const outstandingItems = activeItems.filter((item) => !item.isPaid);
@@ -173,8 +182,8 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                             const groupHasPendingBudget = activeItems.some((item) => item.monto <= 0);
 
                             return (
-                            <div key={`${group.key}-${group.items[0]?.key ?? 'grupo'}`} className={`${groupIndex > 0 ? 'mt-[4px] border-t-2 border-black pt-[5px]' : ''} pb-[3px]`}>
                                 <TicketRepairGroupSummary
+                                    key={`${group.key}-${group.items[0]?.key ?? 'grupo'}`}
                                     label={`EQUIPO ${groupIndex + 1}${repairPrintGroups.length > 1 ? ` DE ${repairPrintGroups.length}` : ''}`}
                                     model={group.modelLabel}
                                     items={group.items.map((item) => ({
@@ -189,6 +198,12 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                                         remainingAmount: item.depositTotal > 0 && !item.isPaid ? formatCurrency(item.financial.discountApplies ? item.financial.cashDue : item.financial.listDue) : null,
                                         isPaid: item.isPaid,
                                         isCancelled: item.isCancelled,
+                                        additions: item.increments.map((payment) => ({
+                                            id: payment.id,
+                                            description: ticketIncrementLabel(payment.notes),
+                                            amount: formatCurrency(payment.amount),
+                                        })),
+                                        deliveredLabel: isDeliveryTicket ? null : item.deliveredLabel,
                                     }))}
                                     normalSubtotal={groupHasPendingBudget ? 'A PRESUPUESTAR' : formatCurrency(normalSubtotal)}
                                     cashSubtotal={groupHasCashDiscount && !groupHasPendingBudget ? formatCurrency(cashSubtotal) : null}
@@ -196,21 +211,14 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                                     showSubtotal={!isFullyPaid && outstandingItems.length > 1}
                                     showCashPrice={!isSimpleSingleRepair && !isFullyPaid}
                                 />
-                                {!isDeliveryTicket ? group.items.map((item) => item.increments.length === 0 && item.deliveredLabel === null ? null : (
-                                    <div key={`${item.key}-detalle`} className="mt-[3px]">
-                                        {item.increments.map((payment) => <div key={payment.id} className="text-[11px]">ADICIONAL INCLUIDO: {ticketIncrementLabel(payment.notes)}</div>)}
-                                        {item.deliveredLabel !== null ? <TicketLine label="ENTREGA:" value={item.deliveredLabel} /> : null}
-                                    </div>
-                                )) : null}
-                            </div>
                             );
                         })}
                     </section>
 
                     {!isDeliveryTicket && shouldShowFinancialSummary ? (
                         <>
-                            <div className="my-[5px] border-t border-dashed border-black" />
-                            <section className="mt-[4px] grid gap-px">
+                            <section aria-label="Resumen de la orden" className="mt-[20px] grid gap-[7px] border-2 border-black px-[8px] py-[9px]">
+                                <h2 className="border-b-2 border-black pb-[4px] text-center text-[13px] font-black">RESUMEN DE LA ORDEN</h2>
                                 {isFullyPaid ? (
                                     <>
                                         <TicketLine label="TOTAL ABONADO:" value={formatCurrency(generalFinancial.paidActual)} />
@@ -218,7 +226,6 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                                     </>
                                 ) : (
                                     <>
-                                        <div className="mb-[2px] text-[12px]">RESUMEN DE LA ORDEN</div>
                                         <TicketLine label={hasOutstandingCashDiscount ? 'TOTAL PENDIENTE NORMAL:' : 'TOTAL PENDIENTE:'} value={generalFinancial.listDue <= 0 ? (hasPendingBudgets ? 'A DEFINIR' : 'PAGADO') : formatCurrency(generalFinancial.listDue)} />
                                         {hasPendingBudgets ? <div className="mt-[3px] text-[11px]">HAY TRABAJOS PENDIENTES DE PRESUPUESTO. LOS IMPORTES SON PARCIALES.</div> : null}
                                     </>
@@ -238,15 +245,14 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
 
                     {isDeliveryTicket ? (
                         <>
-                            <div className="my-[5px] border-t border-dashed border-black" />
-                            <section className="grid gap-px text-[13px]">
+                            <section className="mt-[20px] grid gap-[6px] border-2 border-black px-[8px] py-[8px] text-[13px]">
                                 <TicketLine label={deliveryPaidTitle} value={deliveryPaidLabel} />
                             </section>
                         </>
                     ) : null}
 
 
-                    <footer className="mt-[6px] text-center text-[10.5px] leading-[1.15]">
+                    <footer className="mt-[16px] border-t border-dashed border-black pt-[10px] text-center text-[10.5px] leading-[1.2]">
                         {isDeliveryTicket ? (
                             <>
                                 <div>COMPROBANTE DEL TRABAJO REALIZADO.</div>
@@ -268,6 +274,42 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
                     </footer>
 
                 </main>
+
+                {printingLabels ? (
+                    <div aria-label="Etiquetas de equipos" className="hidden font-[Arial,Helvetica,sans-serif] text-black print:block print:w-[80mm] print:px-[4mm] print:py-[4mm]">
+                        {repairPrintGroups.map((group, groupIndex) => (
+                            <div key={group.items[0].key} className="mb-[4mm] break-inside-avoid border-b border-dashed border-black pb-[4mm] last:mb-0 last:border-b-0 last:pb-0">
+                                <section className="border-2 border-black uppercase leading-[1.3]">
+                                    <header className="border-b-2 border-black px-[3mm] py-[2mm] text-center">
+                                        <h2 className="text-[24px] font-black leading-none">ORDEN #{ticket.id}</h2>
+                                        <p className="mt-[2mm] text-[13px] font-bold">EQUIPO {groupIndex + 1} DE {repairPrintGroups.length}</p>
+                                    </header>
+                                    <div className="grid gap-[2mm] px-[3mm] py-[2.5mm] text-[12px]">
+                                        <div>
+                                            <span className="block text-[10px] font-bold">CLIENTE</span>
+                                            <strong className="block break-words text-[15px]">{ticket.nombre_cliente}</strong>
+                                        </div>
+                                        <div>
+                                            <span className="block text-[10px] font-bold">EQUIPO</span>
+                                            <strong className="block break-words text-[14px]">{group.modelLabel}</strong>
+                                        </div>
+                                        <div className="border-t border-black pt-[2mm]">
+                                            <span className="block text-[10px] font-bold">{group.items.length > 1 ? 'FALLAS' : 'FALLA'}</span>
+                                            <ul className="grid gap-[1mm]">
+                                                {group.items.map((item, itemIndex) => (
+                                                    <li key={item.key} className="break-words text-[13px] font-bold">
+                                                        {group.items.length > 1 ? `${itemIndex + 1}. ` : ''}{item.failureLabel}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                        <TicketLine label="INGRESO:" value={formatIntakeDate(ticket.fecha)} />
+                                    </div>
+                                </section>
+                            </div>
+                        ))}
+                    </div>
+                ) : null}
             </div>
         </>
     );
@@ -379,7 +421,7 @@ function TicketLine({ label, value, strongClassName = '', variant = 'default' }:
     }
 
     return (
-        <div className="mb-px flex items-baseline justify-between gap-[5px]">
+        <div className="flex items-baseline justify-between gap-[8px] py-[1px]">
             <span className="min-w-0">{label}</span>
             <strong className={`min-w-0 break-words text-right ${strongClassName}`}>{value}</strong>
         </div>
@@ -388,9 +430,9 @@ function TicketLine({ label, value, strongClassName = '', variant = 'default' }:
 
 function TicketCashLine({ label, value }: { label: string; value: string }): JSX.Element {
     return (
-        <div className="flex items-baseline justify-between gap-[5px] border-2 border-black px-[3px] py-px text-[11px] font-black leading-[1.1]">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-[6px] text-[11px] font-black leading-[1.2]">
             <span>{label}</span>
-            <strong className="text-right text-[12px]">{value}</strong>
+            <strong className="whitespace-nowrap text-right text-[13px]">{value}</strong>
         </div>
     );
 }
@@ -411,7 +453,7 @@ function CashPromoBanner({
         : `OFERTA EN EFECTIVO ${ticketDiscountPercentageLabel(percentage)} DE DESCUENTO`;
 
     return (
-        <div className="my-[5px] border-2 border-black bg-white px-[5px] py-[4px] text-center leading-[1.1]">
+        <div className="mt-[12px] border-2 border-black bg-white px-[8px] py-[9px] text-center leading-[1.2]">
             <div className="text-[12px] font-black">{normalizedNote}</div>
             <div className="mt-[3px] border-t border-dashed border-black pt-[3px]">
                 <span className="block text-[10px]">{partial ? 'SALDO PARCIAL EN EFECTIVO' : 'SALDO PENDIENTE EN EFECTIVO'}</span>
@@ -433,7 +475,21 @@ function TicketRepairGroupSummary({
 }: {
     label: string;
     model: string;
-    items: Array<{ key: string; number: number; failure: string; accessories: string; showAccessoriesPrefix: boolean; normalAmount: string; cashAmount: string | null; depositAmount: string | null; remainingAmount: string | null; isPaid: boolean; isCancelled: boolean }>;
+    items: Array<{
+        key: string;
+        number: number;
+        failure: string;
+        accessories: string;
+        showAccessoriesPrefix: boolean;
+        normalAmount: string;
+        cashAmount: string | null;
+        depositAmount: string | null;
+        remainingAmount: string | null;
+        isPaid: boolean;
+        isCancelled: boolean;
+        additions: Array<{ id: number; description: string; amount: string }>;
+        deliveredLabel: string | null;
+    }>;
     normalSubtotal: string;
     cashSubtotal: string | null;
     showPrices: boolean;
@@ -441,50 +497,73 @@ function TicketRepairGroupSummary({
     showCashPrice: boolean;
 }): JSX.Element {
     return (
-        <div className="mb-[3px] grid gap-px">
-            <div className="grid gap-px border-b-2 border-black pb-[2px]">
-                <div className="text-[12px] leading-[1.15]">{label}</div>
-                <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-[5px]">
-                    <span className="text-[12px] leading-[1.15]">MODELO:</span>
-                    <strong className="min-w-0 break-words text-right text-[12px] leading-[1.15]">{model}</strong>
-                </div>
-            </div>
-            <div className="pt-px text-[12px] leading-[1.15]">FALLAS:</div>
-            <div className="grid gap-px">
+        <section aria-label={label} className="min-w-0 border border-black print:break-inside-avoid">
+            <header className="text-center print:break-after-avoid">
+                <h2 className="border-b border-black bg-black px-[8px] py-[6px] text-[13px] font-black leading-[1.3] tracking-[0.08em] text-white [print-color-adjust:exact] [-webkit-print-color-adjust:exact]">{label}</h2>
+                <strong className="block min-w-0 break-words border-b border-black px-[8px] py-[9px] text-[16px] font-black leading-[1.25]">{model}</strong>
+            </header>
+            <div className="grid gap-[12px] px-[8px] py-[10px]">
                 {items.map((item) => (
-                    <div key={item.key} className="grid gap-px border-t border-dashed border-black pt-[2px] first:border-t-0 first:pt-0">
-                        <div className="grid gap-px">
-                            <strong className="min-w-0 break-words text-[12px] leading-[1.15]">{item.number}. {item.failure}</strong>
+                    <article key={item.key} className="grid min-w-0 gap-[6px] border-t border-dashed border-black pt-[12px] first:border-t-0 first:pt-0 print:break-inside-avoid">
+                        <div className="grid gap-[3px]">
+                            <h3 className="text-[11px] font-bold leading-[1.3] tracking-[0.05em]">TRABAJO {item.number}</h3>
+                            <strong className="min-w-0 break-words text-[13px] font-black leading-[1.25]">{item.failure}</strong>
                         </div>
                         {item.accessories !== '' ? (
-                            <div className="break-words text-[11px] leading-[1.15]">
+                            <div className="break-words text-[11px] leading-[1.25]">
                                 {item.showAccessoriesPrefix ? 'INCLUYE: ' : ''}{item.accessories.toUpperCase()}
                             </div>
                         ) : null}
-                        {item.isCancelled ? (
-                            <div className="border-t border-dashed border-black pt-[2px] text-right text-[12px] font-black">CANCELADA</div>
-                        ) : item.isPaid ? (
-                            <div className="grid gap-px border-t border-dashed border-black pt-[2px] text-[11px] leading-[1.15]">
-                                {item.depositAmount !== null ? <TicketLine label="MONTO ABONADO:" value={item.depositAmount} /> : null}
-                                <div className="text-right text-[12px] font-black">PAGADO</div>
-                            </div>
-                        ) : showPrices ? (
-                            <div className="grid gap-px border-t border-dashed border-black pt-[2px] text-[11px] leading-[1.15]">
-                                <TicketLine label={item.cashAmount === null ? 'PRECIO:' : 'PRECIO NORMAL:'} value={item.normalAmount} />
-                                {showCashPrice && item.cashAmount !== null ? <TicketCashLine label="EN EFECTIVO" value={item.cashAmount} /> : null}
-                                {item.depositAmount !== null ? <TicketLine label="SEÑA ASIGNADA:" value={item.depositAmount} /> : null}
-                                {item.remainingAmount !== null ? item.cashAmount !== null ? <TicketCashLine label="RESTANTE EFECTIVO" value={item.remainingAmount} /> : <TicketLine label="RESTANTE:" value={item.remainingAmount} /> : null}
+                        {item.additions.length > 0 ? (
+                            <div className="grid gap-[3px] border-l-2 border-black pl-[6px] text-[11px] leading-[1.2]">
+                                <div className="text-[10px] font-black">{item.cashAmount !== null ? 'ADICIONALES INCLUIDOS (EFECTIVO)' : 'ADICIONALES INCLUIDOS'}</div>
+                                {item.additions.map((addition) => (
+                                    <div key={addition.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-[5px]">
+                                        <span className="break-words">{addition.description}</span>
+                                        {!item.isCancelled ? <strong className="whitespace-nowrap text-right">+{addition.amount}</strong> : null}
+                                    </div>
+                                ))}
                             </div>
                         ) : null}
-                    </div>
+                        {item.isCancelled ? (
+                            <div className="border-t border-black pt-[4px] text-right text-[12px] font-black">CANCELADA</div>
+                        ) : item.isPaid || showPrices || item.additions.length > 0 ? (
+                            <div className="grid gap-[4px] border-t border-black pt-[7px] text-[11px] leading-[1.35]">
+                                {item.additions.length > 0 ? (
+                                    <>
+                                        <TicketLine label={item.cashAmount === null ? 'TOTAL ACTUALIZADO:' : 'NORMAL ACTUALIZADO:'} value={item.normalAmount} strongClassName="whitespace-nowrap text-[12px] font-black" />
+                                        {item.cashAmount !== null ? <TicketCashLine label="TOTAL EN EFECTIVO" value={item.cashAmount} /> : null}
+                                    </>
+                                ) : showPrices && !item.isPaid ? (
+                                    <>
+                                        <TicketLine label={item.cashAmount === null ? 'PRECIO:' : 'PRECIO NORMAL:'} value={item.normalAmount} strongClassName="whitespace-nowrap text-[12px] font-black" />
+                                        {showCashPrice && item.cashAmount !== null ? <TicketCashLine label="EN EFECTIVO" value={item.cashAmount} /> : null}
+                                    </>
+                                ) : null}
+                                {item.isPaid ? (
+                                    <>
+                                        {item.depositAmount !== null ? <TicketLine label="MONTO ABONADO:" value={item.depositAmount} /> : null}
+                                        <div className="text-right text-[12px] font-black">PAGADO</div>
+                                    </>
+                                ) : showPrices ? (
+                                    <>
+                                        {item.depositAmount !== null ? <TicketLine label="TOTAL PAGADO:" value={item.depositAmount} /> : null}
+                                        {item.remainingAmount !== null ? item.cashAmount !== null ? <TicketCashLine label="RESTANTE EFECTIVO" value={item.remainingAmount} /> : <TicketLine label="RESTANTE:" value={item.remainingAmount} /> : null}
+                                    </>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        {item.deliveredLabel !== null ? <TicketLine label="ENTREGA:" value={item.deliveredLabel} /> : null}
+                    </article>
                 ))}
             </div>
             {showPrices && showSubtotal ? (
-                <div className="mt-px grid gap-px border-t-2 border-black pt-[2px] text-[11px]">
-                    <TicketLine label="SUBTOTAL PENDIENTE:" value={normalSubtotal} />
-                    {cashSubtotal !== null ? <TicketCashLine label="SUBTOTAL PENDIENTE EFECTIVO" value={cashSubtotal} /> : null}
+                <div className="grid gap-[5px] border-t-2 border-black px-[8px] py-[9px] text-[11px]">
+                    <h3 className="mb-[2px] text-[11px] font-black">SUBTOTAL PENDIENTE DEL EQUIPO</h3>
+                    <TicketLine label={cashSubtotal !== null ? 'PRECIO NORMAL:' : 'PENDIENTE:'} value={normalSubtotal} strongClassName="whitespace-nowrap text-[12px] font-black" />
+                    {cashSubtotal !== null ? <TicketCashLine label="EN EFECTIVO" value={cashSubtotal} /> : null}
                 </div>
             ) : null}
-        </div>
+        </section>
     );
 }

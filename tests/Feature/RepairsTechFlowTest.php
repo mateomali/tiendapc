@@ -596,7 +596,6 @@ it('stores repair increments as ticket additions without counting them as paymen
             'amount' => 5000,
             'payment_type' => 'incremento',
             'notes' => 'Pin de carga',
-            'paid_at' => '2026-06-21',
         ])
         ->assertRedirect();
 
@@ -609,6 +608,8 @@ it('stores repair increments as ticket additions without counting them as paymen
         ->where('reparacion', 1)
         ->where('payment_type', 'incremento')
         ->firstOrFail();
+
+    expect($increment->paid_at->toDateString())->toBe(now()->toDateString());
 
     $this->withSession(['repair_tech_authenticated' => true])
         ->get(route('repairs.tickets.show', ['orderId' => 802]))

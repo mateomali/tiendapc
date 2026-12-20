@@ -16,12 +16,15 @@ interface StoreAnnouncementsProps {
     announcementMode?: 'default' | 'catalogLegacy';
 }
 
-function catalogAnnouncementDesign(item: AnnouncementItem): { image: string; title: string; subtitle?: string; action: string } | null {
+function catalogAnnouncementDesign(item: AnnouncementItem): { image: string; title: string; subtitle?: string; action?: string } | null {
+    if (item.message === '¡Felices fiestas!') {
+        return { image: 'catalog-holidays-2026.webp', title: item.message, subtitle: 'Que esta Navidad esté llena de alegría' };
+    }
     if (/(?:^|\/)reparaci(?:on|ones)(?:\.php)?(?:[/?#]|$)/i.test(item.linkUrl)) {
         return { image: 'catalog-repair-v2.webp', title: '¿Dejaste un equipo?', subtitle: 'Seguimiento en línea', action: 'Consultar reparación' };
     }
     if (/lista de precios|precios actualizad/i.test(item.message)) {
-        return { image: 'catalog-prices-v2.webp', title: 'Precios actualizados', subtitle: 'Noviembre 2026', action: 'Ver productos' };
+        return { image: 'catalog-prices-v2.webp', title: 'Precios actualizados', subtitle: 'Diciembre 2026', action: 'Ver productos' };
     }
     if (/^https?:\/\/(?:wa\.me|(?:api\.|web\.)?whatsapp\.com)(?:\/|$)/i.test(item.linkUrl)) {
         return { image: 'catalog-contact-v2.webp', title: '¿Tenés una consulta?', subtitle: 'Te ayudamos a elegir', action: 'Escribinos por WhatsApp' };
@@ -83,7 +86,7 @@ export function StoreAnnouncements({ announcements, announcementMode = 'default'
                     <span className="catalog-feature-copy">
                         <strong>{design.title}</strong>
                         {design.subtitle ? <span>{design.subtitle}</span> : null}
-                        <span className="catalog-feature-action">{design.action} <span aria-hidden="true">→</span></span>
+                        {design.action ? <span className="catalog-feature-action">{design.action} <span aria-hidden="true">→</span></span> : null}
                     </span>
                 </span>
             );

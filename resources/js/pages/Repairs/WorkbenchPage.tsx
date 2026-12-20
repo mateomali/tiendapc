@@ -6,7 +6,7 @@ import { FaBan, FaCalendarDay, FaCamera, FaCheck, FaCheckCircle, FaChevronLeft, 
 import { PhoneUnlockFields } from '../../components/PhoneUnlockFields';
 import { RepairPartAccessoriesFields, normalizePartAccessories, type RepairPartAccessory } from '../../components/RepairPartAccessoriesFields';
 import { normalizeRepairKey as normalizeDeviceSearch, phoneBrandOptions, RepairColorCombobox } from '../../components/RepairColorCombobox';
-import { RepairDesktopRow, RepairTicketPanel, repairDesktopTableGridClass } from '../../components/RepairTicketPanel';
+import { completeSearchTicket, RepairDesktopRow, RepairTicketPanel, repairDesktopTableGridClass } from '../../components/RepairTicketPanel';
 import { WebcamCaptureButton } from '../../components/WebcamCaptureButton';
 import { RepairLayout } from '../../layouts/RepairLayout';
 import { groupTicketsByDate, type TicketDateGroup } from '../../repairDateGroups';
@@ -526,6 +526,7 @@ export default function WorkbenchPage({
     const [expandedPartPanels, setExpandedPartPanels] = useState<Record<number, boolean>>({});
     const [selectedDeviceModelKeys, setSelectedDeviceModelKeys] = useState<Record<number, string>>({});
     const [expandedDesktopTickets, setExpandedDesktopTickets] = useState<Record<number, boolean>>({});
+    const [expandedDeliveredTickets, setExpandedDeliveredTickets] = useState<Record<number, boolean>>({});
     const [activeSearchFields, setActiveSearchFields] = useState<SearchFieldKey[]>(() => {
         const incoming = filters.q_fields ?? defaultSearchFields;
 
@@ -698,6 +699,10 @@ export default function WorkbenchPage({
             [ticketId]: !current[ticketId],
         }));
     };
+    useEffect(() => {
+        setExpandedDesktopTickets({});
+        setExpandedDeliveredTickets({});
+    }, [highlightTerm]);
     const summaryRange = filters.summary_range ?? 'quarter';
     const categoryFilter = String(filters.categoria_filter ?? '');
     const periodOptions = [
@@ -1776,19 +1781,23 @@ export default function WorkbenchPage({
                 <span>{group.label}</span>
                 <span className="text-[#dbeafe]">{group.count} ticket{group.count === 1 ? '' : 's'} - {group.repairCount} reparacion{group.repairCount === 1 ? '' : 'es'}</span>
             </div>,
-            ...group.tickets.flatMap((ticket) => {
-                const expanded = expandedDesktopTickets[ticket.id] ?? false;
-                const desktopRepairs = expanded ? ticket.repairs : ticket.repairs.slice(0, 1);
+            ...group.tickets.flatMap((matchingTicket) => {
+                const expanded = expandedDesktopTickets[matchingTicket.id] ?? false;
+                const ticket = highlightTerm ? completeSearchTicket(matchingTicket) : matchingTicket;
+                const desktopRepairs = expanded ? ticket.repairs : matchingTicket.repairs.slice(0, 1);
 
                 return desktopRepairs.map((repair, repairIndex) => (
                     <RepairDesktopRow
                         key={`desktop-table-${repair.id}-${repair.reparacion}-${repair.registro_id}`}
-                        ticket={ticket}
+                        ticket={expanded ? ticket : matchingTicket}
                         repair={repair}
                         serviceCategories={serviceCategories}
                         serviceTemplates={serviceTemplates}
                         partInventory={partInventory}
                         highlightTerm={highlightTerm}
+                        readOnly={repair.entregado === 'si' || Boolean(repair.archivado_at)}
+                        archived={Boolean(repair.archivado_at)}
+                        fullTableLayout
                         rowIndex={repairIndex}
                         rowTotal={ticket.repairs.length}
                         desktopGroupExpanded={expanded}
@@ -1807,12 +1816,13 @@ export default function WorkbenchPage({
                 </div>
                 {group.tickets.map((ticket) => (
                     <RepairTicketPanel
-                        key={ticket.id}
+                        key={`${ticket.id}-${highlightTerm}`}
                         ticket={ticket}
                         serviceCategories={serviceCategories}
                         serviceTemplates={serviceTemplates}
                         partInventory={partInventory}
                         highlightTerm={highlightTerm}
+                        expandSearchResults={Boolean(highlightTerm)}
                         allowAddRepair
                     />
                 ))}
@@ -1855,35 +1865,44 @@ export default function WorkbenchPage({
         ));
 
     const renderDesktopDeliveredSearchTickets = (): JSX.Element[] =>
-        deliveredSearchTickets.flatMap((ticket) => (
-            ticket.repairs.map((repair, repairIndex) => (
+        deliveredSearchTickets.flatMap((matchingTicket) => {
+            const ticket = completeSearchTicket(matchingTicket);
+            const canExpand = ticket.repairs.length > matchingTicket.repairs.length;
+            const expanded = expandedDeliveredTickets[ticket.id] ?? false;
+            const desktopRepairs = expanded ? ticket.repairs : matchingTicket.repairs;
+
+            return desktopRepairs.map((repair, repairIndex) => (
                 <RepairDesktopRow
                     key={`desktop-delivered-search-${repair.id}-${repair.reparacion}-${repair.registro_id}`}
-                    ticket={ticket}
+                    ticket={expanded ? ticket : matchingTicket}
                     repair={repair}
                     serviceCategories={serviceCategories}
                     serviceTemplates={serviceTemplates}
                     partInventory={partInventory}
-                    readOnly
+                    readOnly={repair.entregado === 'si' || Boolean(repair.archivado_at)}
+                    archived={Boolean(repair.archivado_at)}
+                    fullTableLayout={expanded}
                     highlightTerm={highlightTerm}
                     rowIndex={repairIndex}
                     rowTotal={ticket.repairs.length}
-                    desktopGroupExpanded
-                    statusLabel={(item) => deliveredStatusLabel(item.fecha_entregado)}
+                    desktopGroupExpanded={!canExpand || expanded}
+                    onToggleDesktopGroup={repairIndex === 0 && canExpand ? () => setExpandedDeliveredTickets((current) => ({ ...current, [ticket.id]: !current[ticket.id] })) : undefined}
+                    statusLabel={repair.entregado === 'si' ? (item) => deliveredStatusLabel(item.fecha_entregado) : undefined}
                 />
-            ))
-        ));
+            ));
+        });
 
     const renderMobileDeliveredSearchTickets = (): JSX.Element[] =>
         deliveredSearchTickets.map((ticket) => (
             <RepairTicketPanel
-                key={`mobile-delivered-search-${ticket.id}`}
+                key={`mobile-delivered-search-${ticket.id}-${highlightTerm}`}
                 ticket={ticket}
                 serviceCategories={serviceCategories}
                 serviceTemplates={serviceTemplates}
                 partInventory={partInventory}
                 readOnly
                 highlightTerm={highlightTerm}
+                expandSearchResults={Boolean(highlightTerm)}
                 statusLabel={(repair) => deliveredStatusLabel(repair.fecha_entregado)}
             />
         ));
@@ -1892,7 +1911,7 @@ export default function WorkbenchPage({
         'min-h-11 w-full rounded-lg border border-[#cbd5e1] bg-white px-3 text-base font-semibold text-[#0f172a] outline-none transition placeholder:text-slate-400 focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/25 disabled:bg-slate-100 disabled:text-slate-500 md:text-[0.92rem]';
 
     return (
-        <RepairLayout title={isConsultas ? 'Consultas' : 'Ingreso'}>
+        <RepairLayout title={isConsultas ? 'Consultas' : 'Ingreso'} showStoreCard={isConsultas}>
             {pendingVisit ? (
                 <div className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center md:top-20" role="status" aria-live="polite">
                     <span className="inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-white px-3.5 py-1.5 text-xs font-black uppercase tracking-wide text-[#1d4ed8] shadow-[0_4px_14px_rgba(15,23,42,0.14)]">

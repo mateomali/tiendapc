@@ -1063,10 +1063,10 @@ class WorkbenchController extends Controller
         $repairService->addPayment($repairOrder, $validated);
 
         if (($validated['payment_type'] ?? 'senia') === 'incremento') {
-            return back()->with('success', 'Incremento registrado.');
+            return back()->with('success', 'Adicional agregado al trabajo.');
         }
 
-        return back()->with('success', 'Seña registrada.');
+        return back()->with('success', 'Pago parcial registrado.');
     }
 
     public function updatePayment(Request $request, RepairOrder $repairOrder, RepairPayment $repairPayment, RepairService $repairService): RedirectResponse
@@ -1081,7 +1081,7 @@ class WorkbenchController extends Controller
         ]);
         $repairService->updatePayment($repairOrder, $repairPayment, $validated);
 
-        return back()->with('success', 'Seña actualizada.');
+        return back()->with('success', 'Pago actualizado.');
     }
 
     public function deleteHistoryEvent(RepairOrder $repairOrder, RepairEvent $repairEvent): RedirectResponse
@@ -1102,10 +1102,10 @@ class WorkbenchController extends Controller
         }
 
         if ($repairPayment->payment_type === 'incremento') {
-            return back()->with('success', 'Incremento eliminado.');
+            return back()->with('success', 'Adicional eliminado del trabajo.');
         }
 
-        return back()->with('success', 'Seña eliminada.');
+        return back()->with('success', 'Pago eliminado.');
     }
 
     public function update(RepairOrderRequest $request, RepairOrder $repairOrder, RepairService $repairService): RedirectResponse
@@ -1163,6 +1163,13 @@ class WorkbenchController extends Controller
         $repairService->updateState($repairOrder, $validated['estado'], $validated['cancelado_motivo'] ?? null);
 
         return back()->with('success', 'Estado actualizado.');
+    }
+
+    public function showStoreCard(): Response
+    {
+        return Inertia::render('Repairs/StoreCardPage', [
+            'businessHours' => $this->businessHours(),
+        ]);
     }
 
     public function showTicket(int $orderId, RepairService $repairService): Response
@@ -1455,7 +1462,7 @@ class WorkbenchController extends Controller
                     'addRepairAction' => route('repairs.orders.add_repair', $base),
                     'newOrderUrl' => route('repairs.ingress', ['from_order' => $base->id]),
                     'historyRepairs' => $historyByTicket->get($base->id, collect())->map(fn (RepairOrder $order): array => $this->serializeRepair(
-                        $order, $order->entregado === 'si', $historyEvents->get($this->repairCollectionKey($order), collect()), $historyPayments->get($this->repairCollectionKey($order), collect()), $availableStates,
+                        $order, $order->entregado === 'si', $historyEvents->get($this->repairCollectionKey($order), collect()), $historyPayments->get($this->repairCollectionKey($order), collect()),
                     ))->values()->all(),
                     'repairs' => $ticketOrders
                         ->sortBy('reparacion')
@@ -1617,10 +1624,10 @@ class WorkbenchController extends Controller
             'ENTREGADA' => 'Orden entregada',
             'GARANTIA_REINGRESO' => 'Reingreso por garantia',
             'NUEVO_TRABAJO_REINGRESO' => 'Reingreso como nuevo trabajo',
-            'INCREMENTO_REGISTRADO' => 'Incremento registrado',
-            'INCREMENTO_ELIMINADO' => 'Incremento eliminado',
+            'INCREMENTO_REGISTRADO' => 'Adicional agregado',
+            'INCREMENTO_ELIMINADO' => 'Adicional eliminado',
             'PAGO_REGISTRADO' => 'Pago registrado',
-            'SENA_ELIMINADA' => 'Seña eliminada',
+            'SENA_ELIMINADA' => 'Pago eliminado',
             'RENUMERADA' => 'Orden renumerada',
             'COMENTARIO_TECNICO' => 'Comentario tecnico',
             'MOVER_A_CONSULTAS' => 'Devuelta a consultas',
