@@ -6,7 +6,7 @@ import { normalizePartAccessories, partAccessoriesLabel } from '../../components
 import type { RepairOrderView, RepairTicketView } from '../../types';
 import { repairButtonClass as buttonClass } from '../../repairUi';
 import { formatCurrency } from '../../utils';
-import { repairFinancialSummary, ticketFinancialSummary, type TicketPricingSettings } from '../../repairPricing';
+import { repairFinancialSummary, repairOrderCashTotal, ticketFinancialSummary, type TicketPricingSettings } from '../../repairPricing';
 import { StoreTicketHeader } from '../../components/StoreTicketHeader';
 
 interface TicketPageProps {
@@ -31,10 +31,12 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
     const isDeliveryTicket = ticketMode === 'delivery';
     const trackingVerifier = ticket.trackingVerifier || String(ticket.dni);
     const hasIncrements = ticket.repairs.some((repair) => (repair.payments ?? []).some((payment) => payment.payment_type === 'incremento'));
-    const generalFinancial = ticketFinancialSummary(ticket.repairs, ticketPricing);
+    const orderCashTotal = repairOrderCashTotal(ticket.historyRepairs ?? ticket.repairs);
+    const generalFinancial = ticketFinancialSummary(ticket.repairs, ticketPricing, orderCashTotal);
     const deliveryPaidInCash = ticket.repairs.every((repair) => repair.deliveryPaymentMode === 'cash');
     const deliveryPaidAmount = ticket.repairs.reduce((sum, repair) => {
-        const financial = repairFinancialSummary(repair, ticketPricing);
+        const financial = repairFinancialSummary(repair, ticketPricing, orderCashTotal);
+        if (repair.entregado === 'si' && financial.paidActual > 0) return sum + financial.paidActual;
         const due = repair.deliveryPaymentMode === 'cash' ? financial.cashDue : financial.listDue;
         return sum + financial.paidActual + due;
     }, 0);
@@ -42,7 +44,7 @@ export default function TicketPage({ ticket, businessHours, ticketPricing, ticke
     const deliveryPaidTitle = deliveryPaidInCash ? 'ABONADO EN EFECTIVO:' : 'TOTAL ABONADO:';
     const repairPrintItems = ticket.repairs.map((repair, index) => {
         const monto = Number(repair.monto ?? 0);
-        const financial = repairFinancialSummary(repair, ticketPricing);
+        const financial = repairFinancialSummary(repair, ticketPricing, orderCashTotal);
         const modelLabel = ticketRepairModel(repair);
         const failureLabel = ticketRepairFailure(repair, modelLabel);
         const accessories = normalizePartAccessories(repair.repuesto_agregados);

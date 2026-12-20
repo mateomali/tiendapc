@@ -14,6 +14,7 @@ import { useIntakeDraft } from '../../hooks/useIntakeDraft';
 import type { RepairTicketView, SharedPageProps } from '../../types';
 import { repairButtonClass as buttonClass, repairUi as ui } from '../../repairUi';
 import { cn } from '../../utils';
+import { repairOrderCashTotal } from '../../repairPricing';
 
 interface ServiceCategoryOption {
     value: number;
@@ -1326,10 +1327,12 @@ export default function WorkbenchPage({
             </span>
         );
     };
+    const orderCashTotal = repairOrderCashTotal(createForm.data.jobs.filter((job) => !job.a_presupuestar));
     const cashDiscountApplies = (cashAmount: number): boolean => {
         return ticketPricing.cashDiscountEnabled
             && ticketPricing.cashDiscountPercentage > 0
-            && cashAmount > ticketPricing.cashDiscountThreshold;
+            && cashAmount > 0
+            && orderCashTotal > ticketPricing.cashDiscountThreshold;
     };
     const regularPriceForCashAmount = (cashAmount: number): number => {
         return cashDiscountApplies(cashAmount)
@@ -1364,7 +1367,11 @@ export default function WorkbenchPage({
             </span>
         );
     };
-    const regularTotal = createForm.data.jobs.reduce((sum, job) => sum + (job.cash_discount_enabled ? regularPriceForCashAmount(Number(job.monto || 0)) : Number(job.monto || 0)), 0);
+    const regularTotal = createForm.data.jobs.reduce((sum, job) => {
+        if (job.a_presupuestar || job.estado === 'CANCELADA') return sum;
+        const amount = Number(job.monto || 0);
+        return sum + (job.cash_discount_enabled ? regularPriceForCashAmount(amount) : amount);
+    }, 0);
     const repairLabelClass = 'grid min-w-0 content-start gap-1 text-[0.82rem] font-bold leading-tight text-[#334155]';
     const compactInputClass = ui.repairDenseInput;
     const guidedFieldClass = 'border-[#2563eb] bg-[#eff6ff] ring-1 ring-[#2563eb33]';

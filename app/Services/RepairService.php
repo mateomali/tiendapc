@@ -351,6 +351,10 @@ class RepairService
             }
 
             $jobs = $this->normalizeJobs($payload);
+            $orderCashTotal = array_sum(array_map(
+                fn (array $job): float => $job['estado'] === 'CANCELADA' ? 0 : max(0, (float) $job['monto']),
+                $jobs,
+            ));
             $jobFiles = is_array($files['jobs'] ?? null) ? $files['jobs'] : [];
             $sharedImages = is_array($files['images'] ?? null) ? $files['images'] : [];
             $firstOrder = null;
@@ -413,7 +417,7 @@ class RepairService
                     $this->consumeInventoryReservation($order);
                 }
 
-                $this->addInitialPayment($order, $job['senia'], $job['senia_method'] ?? null);
+                $this->addInitialPayment($order, $job['senia'], $job['senia_method'] ?? null, $orderCashTotal);
                 $this->recordEvent($order, 'CREADA', null, $order->estado);
                 $firstOrder ??= $order;
             }
@@ -863,8 +867,7 @@ class RepairService
             $paidAt = $date ?: now()->toDateString();
             if (! $order->isWarrantyPaid()) {
                 $paid = max((float) $order->senia, $this->paymentTotal($order));
-                $total = $this->deliveryTotal($order, $cashPayment, $paid);
-                $remaining = round(max(0, $total - $paid), 2);
+                $remaining = $this->deliveryRemaining($order, $cashPayment, $paid);
                 if ($remaining > 0) {
                     RepairPayment::query()->create([
                         'orden_id' => $order->id,
@@ -928,7 +931,7 @@ class RepairService
                 ->where('reparacion', $order->reparacion)->where('notes', 'Pago final de entrega')->first();
             if ($finalPayment !== null && ! $order->isWarrantyPaid()) {
                 $paidBefore = max(0, max((float) $order->senia, $this->paymentTotal($order)) - (float) $finalPayment->amount);
-                $remaining = round(max(0, $this->deliveryTotal($order, $cashPayment, $paidBefore) - $paidBefore), 2);
+                $remaining = $this->deliveryRemaining($order, $cashPayment, $paidBefore, $finalPayment);
                 $finalPayment->update(['amount' => $remaining, 'method' => $cashPayment ? 'efectivo' : 'transferencia']);
                 $order->senia = $paidBefore + $remaining;
             }
@@ -943,18 +946,39 @@ class RepairService
         });
     }
 
-    private function deliveryTotal(RepairOrder $order, ?bool $cashPayment, float $paid): float
+    private function cashDiscountFactor(RepairOrder $order, ?float $orderCashTotal = null): float
     {
-        $total = (float) $order->monto;
-        $discountApplies = ($order->cash_discount_enabled ?? true)
-            && filter_var(SiteGlobalConfig::value('repair_cash_discount_enabled', '1'), FILTER_VALIDATE_BOOL)
-            && $total > max(0, (float) SiteGlobalConfig::value('repair_cash_discount_threshold', '30000'));
-        if ($cashPayment === false && $discountApplies && $paid < $total) {
-            $percentage = max(0, min(100, (float) SiteGlobalConfig::value('repair_cash_discount_percentage', '10')));
-            $total = round($total * (1 + $percentage / 100), 2);
+        if ($order->estado === 'CANCELADA' || ! ($order->cash_discount_enabled ?? true)
+            || ! filter_var(SiteGlobalConfig::value('repair_cash_discount_enabled', '1'), FILTER_VALIDATE_BOOL)) {
+            return 1;
         }
 
-        return $total;
+        $orderCashTotal ??= (float) RepairOrder::query()
+            ->where('id', $order->id)
+            ->where('estado', '!=', 'CANCELADA')
+            ->sum('monto');
+        $threshold = max(0, (float) SiteGlobalConfig::value('repair_cash_discount_threshold', '30000'));
+        $percentage = max(0, min(100, (float) SiteGlobalConfig::value('repair_cash_discount_percentage', '10')));
+
+        return $orderCashTotal > $threshold ? 1 + $percentage / 100 : 1;
+    }
+
+    private function deliveryRemaining(RepairOrder $order, ?bool $cashPayment, float $paid, ?RepairPayment $excludedPayment = null): float
+    {
+        $factor = $this->cashDiscountFactor($order);
+        $transferPayments = RepairPayment::query()
+            ->where('orden_id', $order->id)
+            ->where('reparacion', $order->reparacion)
+            ->where('payment_type', 'senia')
+            ->where('method', 'transferencia');
+        if ($excludedPayment !== null) {
+            $transferPayments->whereKeyNot($excludedPayment->getKey());
+        }
+        $transferred = (float) $transferPayments->sum('amount');
+        $paidCashEquivalent = $paid - $transferred + $transferred / $factor;
+        $remaining = max(0, (float) $order->monto - $paidCashEquivalent);
+
+        return round($remaining * ($cashPayment === false ? $factor : 1), 2);
     }
 
     public function deliveryPaymentMode(RepairOrder $order): ?string
@@ -2326,15 +2350,11 @@ class RepairService
         return str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
     }
 
-    private function addInitialPayment(RepairOrder $order, mixed $amount, ?string $method = null): void
+    private function addInitialPayment(RepairOrder $order, mixed $amount, ?string $method = null, ?float $orderCashTotal = null): void
     {
         $normalizedMethod = in_array($method, ['efectivo', 'transferencia'], true) ? $method : 'efectivo';
-        $discountApplies = ($order->cash_discount_enabled ?? true)
-            && filter_var(SiteGlobalConfig::value('repair_cash_discount_enabled', '1'), FILTER_VALIDATE_BOOL)
-            && (float) $order->monto > max(0, (float) SiteGlobalConfig::value('repair_cash_discount_threshold', '30000'));
-        $percentage = max(0, min(100, (float) SiteGlobalConfig::value('repair_cash_discount_percentage', '10')));
-        $maxAmount = $normalizedMethod === 'transferencia' && $discountApplies
-            ? round((float) $order->monto * (1 + $percentage / 100), 2)
+        $maxAmount = $normalizedMethod === 'transferencia'
+            ? round((float) $order->monto * $this->cashDiscountFactor($order, $orderCashTotal), 2)
             : (float) $order->monto;
         $amount = min((float) $amount, $maxAmount);
 

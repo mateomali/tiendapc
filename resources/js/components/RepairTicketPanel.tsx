@@ -31,6 +31,7 @@ import { RepairBrandSelect } from './RepairBrandSelect';
 import { WebcamCaptureButton } from './WebcamCaptureButton';
 import type { RepairImageView, RepairOrderView, RepairTicketView } from '../types';
 import { repairButtonClass as buttonClass, repairUi as ui } from '../repairUi';
+import { repairFinancialSummary, repairOrderCashTotal, type TicketPricingSettings } from '../repairPricing';
 import {
     compactStatus,
     compactStatusLabel,
@@ -198,26 +199,26 @@ function formatLegacyDate(value?: string | null): string {
     return year && month && day ? `${day}/${month}/${year}` : value;
 }
 
-type RepairPricing = { cashDiscountEnabled: boolean; cashDiscountThreshold: number; cashDiscountPercentage: number };
-const defaultRepairPricing: RepairPricing = { cashDiscountEnabled: true, cashDiscountThreshold: 30000, cashDiscountPercentage: 10 };
-function discountEligible(value: string | number, enabled: boolean, pricing: RepairPricing): boolean {
-    return enabled && pricing.cashDiscountEnabled && pricing.cashDiscountPercentage > 0 && Number(value) > pricing.cashDiscountThreshold;
+type RepairPricing = TicketPricingSettings;
+const defaultRepairPricing: RepairPricing = { cashDiscountEnabled: true, cashDiscountThreshold: 30000, cashDiscountPercentage: 10, cashDiscountNote: '' };
+function discountEligible(value: string | number, enabled: boolean, pricing: RepairPricing, orderCashTotal: number): boolean {
+    return enabled && Number(value) > 0 && pricing.cashDiscountEnabled && pricing.cashDiscountPercentage > 0 && orderCashTotal > pricing.cashDiscountThreshold;
 }
-function transferPriceLabel(value: string | number | null | undefined, enabled = true, pricing = defaultRepairPricing): string {
+function transferPriceLabel(value: string | number | null | undefined, enabled: boolean, pricing: RepairPricing, orderCashTotal: number): string {
     const amount = Number(value || 0);
 
     if (!Number.isFinite(amount) || amount <= 0) {
         return 'Transferencia: sin monto';
     }
 
-    return discountEligible(amount, enabled, pricing)
+    return discountEligible(amount, enabled, pricing, orderCashTotal)
         ? `Transferencia: ${formatCurrency(Math.round(amount * (1 + pricing.cashDiscountPercentage / 100)))}`
         : 'Transferencia: mismo importe';
 }
 
-function seniaBadgeLabel(monto: number, senia: number): string | null {
+function seniaBadgeLabel(fullyPaid: boolean, senia: number): string | null {
     if (senia <= 0) return null;
-    if (monto > 0 && senia >= monto) return null;
+    if (fullyPaid) return null;
 
     return `Pagado ${formatCurrency(senia)}`;
 }
@@ -632,7 +633,7 @@ function FieldSummary({
     );
 }
 
-function PaymentStatus({ monto, senia }: { monto: number; senia: number }): JSX.Element {
+function PaymentStatus({ monto, senia, cashDue, fullyPaid }: { monto: number; senia: number; cashDue: number; fullyPaid: boolean }): JSX.Element {
     if (monto <= 0 && senia <= 0) {
         return (
             <span className="inline-flex w-fit items-center rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[0.68rem] font-bold text-sky-800">
@@ -641,7 +642,7 @@ function PaymentStatus({ monto, senia }: { monto: number; senia: number }): JSX.
         );
     }
 
-    if (monto > 0 && senia >= monto) {
+    if (fullyPaid) {
         return (
             <span className="inline-flex w-fit items-center rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-1 text-[0.68rem] font-bold text-emerald-800">
                 PAGADO
@@ -649,7 +650,7 @@ function PaymentStatus({ monto, senia }: { monto: number; senia: number }): JSX.
         );
     }
 
-    return <>{formatCurrency(Math.max(0, monto - senia))}</>;
+    return <>{formatCurrency(cashDue)}</>;
 }
 
 function EditField({
@@ -900,6 +901,7 @@ function AddRepairModal({
     const [partSearch, setPartSearch] = useState('');
     const [selectedFailure, setSelectedFailure] = useState('');
     const [quotePending, setQuotePending] = useState(false);
+    const projectedOrderCashTotal = repairOrderCashTotal(ticket.historyRepairs ?? ticket.repairs) + Math.max(0, Number(form.data.monto) || 0);
     const pageProps = usePage().props;
     const failureTemplates = (pageProps.failureTemplates as { value: string; label: string; description: string }[] | undefined) ?? [];
     const optionUsage = (pageProps.serviceOptionUsage as Record<string, number> | undefined) ?? {};
@@ -1133,14 +1135,14 @@ function AddRepairModal({
                             <input className={ui.input} inputMode="decimal" placeholder="0" value={form.data.senia} onFocus={() => clearAmountForTyping('senia')} onChange={(event) => form.setData('senia', event.target.value)} />
                         </EditField>
                         <EditField label="Medio de seña">
-                            <select disabled={!discountEligible(form.data.monto, form.data.cash_discount_enabled, pricing)} className={ui.input} value={form.data.senia_method} onChange={(event) => form.setData('senia_method', event.target.value)}>
+                            <select disabled={!discountEligible(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)} className={ui.input} value={form.data.senia_method} onChange={(event) => form.setData('senia_method', event.target.value)}>
                                 <option value="efectivo">Efectivo</option>
                                 <option value="transferencia">Transferencia</option>
                             </select>
                         </EditField>
-                        {discountEligible(form.data.monto, true, pricing) && Number(form.data.senia || 0) < Number(form.data.monto) && (
+                        {discountEligible(form.data.monto, true, pricing, projectedOrderCashTotal) && Number(form.data.senia || 0) < Number(form.data.monto) && (
                             <div className="text-xs font-semibold leading-5 text-[#475569] sm:col-span-2 lg:col-span-full">
-                                {transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}
+                                {transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)}
                                 <label className="flex items-center gap-2"><input type="checkbox" checked={form.data.cash_discount_enabled} onChange={(event) => form.setData('cash_discount_enabled', event.target.checked)} />Descuento en efectivo</label>
                             </div>
                         )}
@@ -1475,19 +1477,26 @@ function RepairEditCard({
     const [partSearch, setPartSearch] = useState(repair.repuesto ?? '');
     const monto = Number(repair.monto ?? 0);
     const senia = Number(repair.senia ?? 0);
-    const seniaLabel = seniaBadgeLabel(monto, senia);
+    const orderRepairs = ticket.historyRepairs ?? ticket.repairs;
+    const orderCashTotal = repairOrderCashTotal(orderRepairs);
+    const projectedOrderCashTotal = repairOrderCashTotal(orderRepairs.map((item) => isSameRepair(item, repair)
+        ? { monto: form.data.monto, estado: form.data.estado }
+        : item));
     const canDeliver = repair.entregado !== 'si' && Boolean(repair.actions?.deliver);
-    const repairIsFullyPaid = repair.isFullyPaid ?? (monto > 0 && senia >= monto);
-    const ticketIsFullyPaid = Number(ticket.totalMonto ?? 0) > 0 && Number(ticket.totalSenia ?? 0) >= Number(ticket.totalMonto ?? 0);
+    const isFullyPaid = (item: RepairOrderView): boolean => item.estado !== 'CANCELADA' && (
+        Boolean(item.garantia_motivo)
+        || (item.entregado === 'si' && Boolean(item.isFullyPaid))
+        || (Number(item.monto) > 0 && repairFinancialSummary(item, pricing, orderCashTotal).cashDue < 0.01)
+    );
+    const repairIsFullyPaid = isFullyPaid(repair);
+    const repairFinancial = repairFinancialSummary(repair, pricing, orderCashTotal);
+    const seniaLabel = seniaBadgeLabel(repairIsFullyPaid, senia);
+    const ticketIsFullyPaid = ticket.repairs.filter((item) => item.estado !== 'CANCELADA').every(isFullyPaid);
     const canDeliverAll = canDeliver && ticket.repairs.filter((item) => item.entregado !== 'si').length > 1;
     const deliveryRepairs = deliveryAll
         ? ticket.repairs.filter((item) => item.entregado !== 'si')
         : [repair];
-    const deliveryHasCashDiscount = deliveryRepairs.some((item) => discountEligible(
-        item.monto,
-        item.cash_discount_enabled ?? true,
-        pricing,
-    ));
+    const deliveryHasCashDiscount = deliveryRepairs.some((item) => repairFinancialSummary(item, pricing, orderCashTotal).discountApplies);
     const shouldAskDeliveryPayment = repair.entregado === 'si'
         ? Boolean(repair.payments?.some((payment) => payment.notes === 'Pago final de entrega')) || (deliveryHasCashDiscount && !repairIsFullyPaid)
         : !(deliveryAll ? ticketIsFullyPaid : repairIsFullyPaid);
@@ -2084,7 +2093,7 @@ function RepairEditCard({
                                 />
                             </EditField>
                         ) : null}
-                        <span className="text-xs font-semibold text-[#475569]">{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}</span>
+                        <span className="text-xs font-semibold text-[#475569]">{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)}</span>
                     </div>
 
                     <div className="grid gap-2 rounded-md border border-[#fed7aa] bg-[#fff7ed] p-2">
@@ -2198,7 +2207,7 @@ function RepairEditCard({
                     </select>
                 </EditField>
                 <div className="grid content-end gap-1 rounded-md border border-[#e2e8f0] bg-white px-3 py-2 text-xs font-semibold text-[#475569]">
-                    <span>{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}</span>
+                    <span>{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)}</span>
                     <strong className="text-sm text-[#0f172a]">Saldo {formatCurrency(Math.max(0, Number(form.data.monto || 0) - Number(form.data.senia || 0)))}</strong>
                 </div>
             </div>
@@ -2246,7 +2255,7 @@ function RepairEditCard({
                 <div className="grid gap-1 rounded-md border border-[#e2e8f0] bg-white p-2 text-xs font-semibold text-[#475569]">
                     <span>Monto actual</span>
                     <strong className="text-base text-[#0f172a]">{formatCurrency(Number(form.data.monto || 0))}</strong>
-                    <span>{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}</span>
+                    <span>{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)}</span>
                 </div>
             </div>
             <textarea className={ui.repairDenseTextarea} value={form.data.observaciones} onChange={(event) => form.setData('observaciones', event.target.value)} placeholder="Observaciones" />
@@ -2822,7 +2831,7 @@ function RepairEditCard({
                                             </EditField>
                                             <div className="grid gap-1.5 text-xs text-[#475569]">
                                                 <label className="flex items-center gap-2 text-sm text-[#0f172a]"><input type="checkbox" checked={form.data.cash_discount_enabled} onChange={(event) => form.setData('cash_discount_enabled', event.target.checked)} disabled={readOnly} />Descuento en efectivo</label>
-                                                <span className="font-semibold">{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing)}</span>
+                                                <span className="font-semibold">{transferPriceLabel(form.data.monto, form.data.cash_discount_enabled, pricing, projectedOrderCashTotal)}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -3336,7 +3345,7 @@ function RepairEditCard({
                         {overdueText ? <span className="w-fit rounded-full border border-[#fecdd3] bg-[#fff1f2] px-1.5 text-[0.65rem] font-black leading-tight text-[#be123c]">{overdueText}</span> : null}
                     </button>
                     <button type="button" className="grid content-center gap-1 text-left font-black text-[#0f172a]" onClick={openQuickView}>
-                        <PaymentStatus monto={monto} senia={senia} />
+                        <PaymentStatus monto={monto} senia={senia} cashDue={repairFinancial.cashDue} fullyPaid={repairIsFullyPaid} />
                         <SeniaBadge label={seniaLabel} />
                     </button>
                     <div className={cn('relative flex flex-col items-center justify-center gap-1 pl-2 before:absolute before:bottom-2 before:left-0 before:top-2 before:w-1 before:rounded-full', repairStatusRailFillClass(repair.estado))}>
@@ -3436,7 +3445,7 @@ function RepairEditCard({
                         </div>
                         <div className="grid shrink-0 justify-items-end gap-0.5 text-[#0f172a]">
                             <span className="text-[0.6rem] font-semibold text-[#64748b]">Saldo</span>
-                            <span className="text-[0.78rem] font-bold"><PaymentStatus monto={monto} senia={senia} /></span>
+                            <span className="text-[0.78rem] font-bold"><PaymentStatus monto={monto} senia={senia} cashDue={repairFinancial.cashDue} fullyPaid={repairIsFullyPaid} /></span>
                             <FaChevronDown className="mt-0.5 text-[0.65rem] text-[#64748b] transition-transform group-open/failure:rotate-180" aria-hidden="true" />
                         </div>
                     </div>
@@ -3445,7 +3454,7 @@ function RepairEditCard({
                     <div className="grid grid-cols-2 gap-1.5">
                         {repair.dni !== 12345678 ? <FieldSummary label="DNI" value={<HighlightText value={repair.dni} term={highlightTerm} />} onClick={openInlineEditor} /> : null}
                         {repair.contacto ? <FieldSummary label="Contacto" value={<HighlightText value={repair.contacto} term={highlightTerm} />} onClick={openInlineEditor} /> : null}
-                        <FieldSummary label="Saldo" value={<PaymentStatus monto={monto} senia={senia} />} strong onClick={openInlineEditor} />
+                        <FieldSummary label="Saldo" value={<PaymentStatus monto={monto} senia={senia} cashDue={repairFinancial.cashDue} fullyPaid={repairIsFullyPaid} />} strong onClick={openInlineEditor} />
                         <FieldSummary label="F. estimada" value={<><HighlightText value={formatLegacyDate(repair.fecha_estimada)} term={highlightTerm} />{isToday(repair.fecha_estimada) ? <span className="ml-1 rounded-full border border-[#fde68a] bg-[#fef3c7] px-1.5 text-[0.65rem] font-black text-[#92400e]">Hoy</span> : null}{overdueText ? <span className="ml-1 rounded-full border border-[#fecdd3] bg-[#fff1f2] px-1.5 text-[0.65rem] font-black text-[#be123c]">{overdueText}</span> : null}</>} onClick={openInlineEditor} />
                         <FieldSummary
                             label="Estado"

@@ -886,6 +886,65 @@ it('allows delivering repairs with explicit date and delivery channel', function
     expect(RepairEvent::query()->where('orden_id', 777)->where('evento', 'ENTREGA_VIA_TICKET')->exists())->toBeTrue();
 })->with(['LISTA', 'PENDIENTE', 'EN REPARACION', 'EN REPARACION / ESPERA REPUESTO', 'GARANTIA']);
 
+it('applies the cash discount threshold to the combined repair order', function (): void {
+    SiteGlobalConfig::putValue('repair_cash_discount_enabled', '1');
+    SiteGlobalConfig::putValue('repair_cash_discount_threshold', '35000');
+    SiteGlobalConfig::putValue('repair_cash_discount_percentage', '10');
+
+    $this->withSession(['repair_tech_authenticated' => true])
+        ->post(route('repairs.orders.store'), [
+            'nombre_cliente' => 'Cliente dos equipos',
+            'dni' => 30111222,
+            'jobs' => [
+                [
+                    'modelo' => 'Moto G54',
+                    'descripcion' => 'Cambio de modulo',
+                    'monto' => 30000,
+                    'senia' => 33000,
+                    'senia_method' => 'transferencia',
+                    'estado' => 'PENDIENTE',
+                    'categorias_reparacion' => 1,
+                ],
+                [
+                    'modelo' => 'Samsung A32',
+                    'descripcion' => 'Cambio de bateria',
+                    'monto' => 30000,
+                    'senia' => 11000,
+                    'senia_method' => 'transferencia',
+                    'estado' => 'PENDIENTE',
+                    'categorias_reparacion' => 1,
+                ],
+            ],
+        ])->assertRedirect(route('repairs.workbench'));
+
+    $orderId = (int) RepairOrder::query()->max('id');
+    $repairs = RepairOrder::query()->where('id', $orderId)->orderBy('reparacion')->get();
+    expect($repairs->count())->toBe(2);
+    expect((float) $repairs[0]->senia)->toBe(33000.0);
+    expect((float) $repairs[1]->senia)->toBe(11000.0);
+
+    $this->post(route('repairs.orders.deliver', $repairs[0]), [
+        'entrega_via' => 'ticket',
+        'abono_efectivo' => false,
+    ])->assertRedirect();
+
+    // The second job still qualifies after the first device has been delivered.
+    $this->post(route('repairs.orders.deliver', $repairs[1]), [
+        'entrega_via' => 'ticket',
+        'abono_efectivo' => false,
+    ])->assertRedirect();
+
+    expect((float) $repairs[0]->fresh()->senia)->toBe(33000.0);
+    expect((float) $repairs[1]->fresh()->senia)->toBe(33000.0);
+    expect((float) RepairPayment::query()->where('orden_id', $orderId)
+        ->where('payment_type', 'senia')->sum('amount'))->toBe(66000.0);
+
+    $this->post(route('repairs.orders.deliver', $repairs[1]->fresh()), [
+        'abono_efectivo' => true,
+    ])->assertRedirect();
+    expect((float) $repairs[1]->fresh()->senia)->toBe(31000.0);
+});
+
 it('allows correcting delivery payment after a repair was delivered', function (): void {
     $order = RepairOrder::query()->create([
         'id' => 778,

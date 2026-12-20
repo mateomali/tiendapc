@@ -11,6 +11,10 @@ export function cashDiscountApplies(cashAmount: number, pricing: TicketPricingSe
     return pricing.cashDiscountEnabled && pricing.cashDiscountPercentage > 0 && cashAmount > pricing.cashDiscountThreshold;
 }
 
+export function repairOrderCashTotal(repairs: Array<Pick<RepairOrderView, 'monto' | 'estado'>>): number {
+    return repairs.reduce((sum, repair) => sum + (repair.estado === 'CANCELADA' ? 0 : Math.max(0, Number(repair.monto) || 0)), 0);
+}
+
 export function listAmount(cashAmount: number, discountApplies: boolean, pricing: TicketPricingSettings): number {
     return discountApplies ? Math.round(Math.max(0, cashAmount) * (1 + pricing.cashDiscountPercentage / 100)) : Math.max(0, cashAmount);
 }
@@ -25,13 +29,14 @@ function paymentCashEquivalent(payment: RepairPaymentView, discountApplies: bool
     return discountApplies && paymentMethod(payment) === 'transferencia' ? amount / (1 + pricing.cashDiscountPercentage / 100) : amount;
 }
 
-export function repairFinancialSummary(repair: RepairOrderView, pricing: TicketPricingSettings): { cashTotal: number; listTotal: number; paidActual: number; cashDue: number; listDue: number; discountApplies: boolean } {
+export function repairFinancialSummary(repair: RepairOrderView, pricing: TicketPricingSettings, orderCashTotal = repairOrderCashTotal([repair])): { cashTotal: number; listTotal: number; paidActual: number; cashDue: number; listDue: number; discountApplies: boolean } {
     const isCancelled = repair.estado === 'CANCELADA';
     const cashTotal = isCancelled ? 0 : Math.max(0, Number(repair.monto ?? 0));
-    const discountApplies = !isCancelled && (repair.cash_discount_enabled ?? true) && cashDiscountApplies(cashTotal, pricing);
+    const discountApplies = cashTotal > 0 && (repair.cash_discount_enabled ?? true) && cashDiscountApplies(orderCashTotal, pricing);
     const deposits = isCancelled ? [] : (repair.payments ?? []).filter((payment) => payment.payment_type === 'senia');
-    const paidActual = deposits.reduce((total, payment) => total + Number(payment.amount ?? 0), 0);
-    const paidCashEquivalent = deposits.reduce((total, payment) => total + paymentCashEquivalent(payment, discountApplies, pricing), 0);
+    const recordedPayments = deposits.reduce((total, payment) => total + Number(payment.amount ?? 0), 0);
+    const paidActual = isCancelled ? 0 : Math.max(recordedPayments, Number(repair.senia ?? 0));
+    const paidCashEquivalent = paidActual - recordedPayments + deposits.reduce((total, payment) => total + paymentCashEquivalent(payment, discountApplies, pricing), 0);
     const cashDue = Math.max(0, cashTotal - paidCashEquivalent);
 
     return {
@@ -44,8 +49,8 @@ export function repairFinancialSummary(repair: RepairOrderView, pricing: TicketP
     };
 }
 
-export function ticketFinancialSummary(repairs: RepairOrderView[], pricing: TicketPricingSettings): { cashTotal: number; listTotal: number; cashDue: number; listDue: number; paidActual: number; discountApplies: boolean } {
-    const items = repairs.map((repair) => repairFinancialSummary(repair, pricing));
+export function ticketFinancialSummary(repairs: RepairOrderView[], pricing: TicketPricingSettings, orderCashTotal = repairOrderCashTotal(repairs)): { cashTotal: number; listTotal: number; cashDue: number; listDue: number; paidActual: number; discountApplies: boolean } {
+    const items = repairs.map((repair) => repairFinancialSummary(repair, pricing, orderCashTotal));
     return {
         cashTotal: items.reduce((sum, item) => sum + item.cashTotal, 0),
         listTotal: items.reduce((sum, item) => sum + item.listTotal, 0),
