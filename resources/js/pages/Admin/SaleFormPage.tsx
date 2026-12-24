@@ -96,6 +96,10 @@ export default function SaleFormPage({ defaults, features, suggestedProducts, ur
     const [feedback, setFeedback] = useState('');
     const [manualOpen, setManualOpen] = useState(false);
     const [manualDraft, setManualDraft] = useState<ManualDraft>({ name: '', quantity: 1, unit_price: 0 });
+    const [showManualErrors, setShowManualErrors] = useState(false);
+    const manualNameMissing = manualDraft.name.trim() === '';
+    const manualUnitPrice = Number(manualDraft.unit_price);
+    const manualPriceInvalid = !Number.isFinite(manualUnitPrice) || manualUnitPrice <= 0;
     const [saving, setSaving] = useState(false);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const searchRef = useRef<HTMLInputElement | null>(null);
@@ -219,10 +223,8 @@ export default function SaleFormPage({ defaults, features, suggestedProducts, ur
     }
 
     function addManualItem(): void {
-        const manualUnitPrice = Number(manualDraft.unit_price);
-
-        if (manualDraft.name.trim() === '' || manualUnitPrice <= 0) {
-            setFeedback('Completa nombre y precio para el item manual.');
+        if (manualNameMissing || manualPriceInvalid) {
+            setShowManualErrors(true);
             return;
         }
 
@@ -242,8 +244,8 @@ export default function SaleFormPage({ defaults, features, suggestedProducts, ur
             },
         ]);
         setFeedback(`Agregado manual: ${manualName}`);
+        setShowManualErrors(false);
         setManualDraft({ name: '', quantity: 1, unit_price: 0 });
-        setManualOpen(false);
     }
 
     function changeManualQuantity(delta: number): void {
@@ -555,9 +557,15 @@ export default function SaleFormPage({ defaults, features, suggestedProducts, ur
                         </div>
                         {manualOpen ? (
                             <div className="grid grid-cols-2 items-end gap-2 rounded-xl border border-sky-100 bg-white p-3 shadow-[0_10px_22px_rgba(18,58,132,0.06)] lg:grid-cols-[minmax(0,1fr)_144px_132px_94px]">
+                                {showManualErrors && (manualNameMissing || manualPriceInvalid) ? (
+                                    <div role="alert" className="col-span-full rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
+                                        {manualNameMissing ? <div>Ingresá una descripción.</div> : null}
+                                        {manualPriceInvalid ? <div>Ingresá un precio mayor que cero.</div> : null}
+                                    </div>
+                                ) : null}
                                 <label className="col-span-2 grid gap-1 lg:col-span-1">
                                     <span className={ui.fieldLabel}>Descripcion</span>
-                                    <input className={`${ui.input} min-h-9 rounded-xl px-3 py-2`} placeholder="Nombre del item" value={manualDraft.name} onChange={(event) => setManualDraft((current) => ({ ...current, name: event.target.value }))} />
+                                    <input className={`${ui.input} min-h-9 rounded-xl px-3 py-2`} placeholder="Nombre del item" value={manualDraft.name} aria-invalid={showManualErrors && manualNameMissing} onChange={(event) => setManualDraft((current) => ({ ...current, name: event.target.value }))} />
                                 </label>
                                 <div className="grid gap-1">
                                     <span className={ui.fieldLabel}>Cantidad</span>
@@ -580,6 +588,7 @@ export default function SaleFormPage({ defaults, features, suggestedProducts, ur
                                         type="number"
                                         min="0"
                                         value={manualDraft.unit_price}
+                                        aria-invalid={showManualErrors && manualPriceInvalid}
                                         onFocus={() => {
                                             if (manualDraft.unit_price === 0) {
                                                 setManualDraft((current) => ({ ...current, unit_price: '' }));
